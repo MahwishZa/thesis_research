@@ -2,7 +2,7 @@
 
   python -m src.main build-index [--sources textbooks,cpg,pubmed] [--batch-size 32] [--benchmark N] [--restart]
 
-  data/processed/index/<encoder>/embeddings.npy   one float16 row per chunk (rows × 768), in the order of ids.txt    (git-ignored)
+  data/processed/index/<encoder>/embeddings.npy   one float16 row per chunk (rows × the encoder's dimension), in the order of ids.txt    (git-ignored)
   data/processed/index/<encoder>/ids.txt          the chunk ids, one per line: the sources in the order given, each in file order
   data/processed/index/<encoder>/manifest.json    what the two files are made from: encoder, corpus files and their SHA-256
   data/processed/index/report.json                one section per encoder (committed): the manifest, the rows of each source,
@@ -33,11 +33,11 @@ import time
 from array import array
 from collections import Counter
 
-from src.models.embeddings import MedCPT, article_input
+from src.models.embeddings import DenseEncoder, MedCPT
 from src.retrieval.corpus import SOURCES, corpus_inputs, read_chunks
 from src.utils import file_sha256, get_logger, update_json, write_json, write_text
 
-ENCODERS = {"medcpt": lambda: MedCPT("article")}
+ENCODERS = {"medcpt": lambda: MedCPT("article"), "bge": lambda: DenseEncoder("bge", "document")}
 DTYPE = "<f2"                                        # float16, little-endian: 2 bytes per number
 MAGIC = b"\x93NUMPY\x01\x00"
 PROGRESS_EVERY = 50_000
@@ -94,7 +94,7 @@ def row_ranges(data, sources, inputs):
 def benchmark(data, sources, total, n, encoder, batch_size, log):
     """Encodes about n chunks spread evenly over the corpus (after one untimed warm-up batch); writes nothing."""
     step = max(1, total // n)
-    sample = [article_input(chunk) for i, (_, chunk) in enumerate(read_chunks(data, sources)) if i % step == 0][:n]
+    sample = [encoder.document_input(chunk) for i, (_, chunk) in enumerate(read_chunks(data, sources)) if i % step == 0][:n]
     encoder.encode(sample[:batch_size])
     start = time.perf_counter()
     for k in range(0, len(sample), batch_size):
@@ -146,7 +146,7 @@ def encode_rows(data, sources, ids, done, encoder, batch_size, path, log):
                 continue
             if chunk["id"] != ids[i]:
                 raise SystemExit(f"row {i}: chunk {chunk['id']}, expected {ids[i]}; the corpus changed during the build")
-            batch.append(article_input(chunk))
+            batch.append(encoder.document_input(chunk))
             if len(batch) == batch_size:
                 flush(f)
         if batch:

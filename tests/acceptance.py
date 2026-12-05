@@ -4,12 +4,15 @@ the pinned dataset commit and raw files; every question is well formed with four
 copied into train or validation. The textbook corpus report (once committed) names the pinned raw file and the recursive chunking's limits.
 The index report (once committed) was made by MedCPT's article encoder from exactly the committed corpus: one row per chunk."""
 import json
+import logging
+import os
 import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from src.pipelines import llm_only  # noqa: E402
 from src.data.preprocessing import MEDQA_REVISION, MEDQA_SHA256, PAPER_SPLITS, question_file  # noqa: E402
 from src.retrieval.corpus import CPG_SHA256, CPG_URL, MAX_WORDS, OVERLAP_WORDS, PUBMED_BASELINE, TEXTBOOKS_SHA256  # noqa: E402
 from src.utils import file_sha256, read_jsonl  # noqa: E402
@@ -91,3 +94,24 @@ class IndexReportTests(unittest.TestCase):
         self.assertEqual([index["row_ranges"][s] for s in index["sources"]], [[a, b] for a, b in zip(ends, ends[1:])])
         self.assertEqual([b - a for a, b in zip(ends, ends[1:])], [corpus[s]["chunks"] for s in index["sources"]])
         self.assertEqual(index["rows"], ends[-1])
+
+
+class FrozenConfigurationTests(unittest.TestCase):
+    def test_every_frozen_closed_book_configuration_is_still_the_one_the_code_and_files_make(self):
+        path = ROOT / "results" / "final_protocol.json"
+        if not path.exists():
+            self.skipTest("results/final_protocol.json is not there: nothing is frozen")
+        frozen = [r for r in json.loads(path.read_text(encoding="utf-8"))["runs"] if r["system"] == "llm_only"]
+        self.assertTrue(frozen)
+        for run in frozen:
+            with self.subTest(model=run["model"], split=run["split"]):
+                logging.disable(logging.NOTSET)                     # the test package silences INFO lines; this test reads them
+                here = os.getcwd()
+                os.chdir(ROOT)                                      # the fingerprint holds the data folder as typed: the default, "data"
+                try:
+                    with self.assertLogs("llm-only", "INFO") as logs:
+                        llm_only.llm_only_main(["--model", run["model"], "--split", run["split"], "--dry-run"])
+                finally:
+                    os.chdir(here)
+                    logging.disable(logging.INFO)
+                self.assertEqual(logs.output[0].split("config_sha256 ")[1].split()[0], run["config_sha256"])

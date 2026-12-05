@@ -15,9 +15,10 @@ import os
 
 from src.data.preprocessing import MEDQA_SPLITS, question_file
 from src.retrieval.corpus import SOURCES
+from src.retrieval.retriever import search_problem
 from src.utils import file_sha256, get_logger
 
-INDEXES = ("medcpt", "bm25")
+INDEXES = ("medcpt", "bge", "bm25")
 
 
 def load(path):
@@ -85,17 +86,18 @@ def check_pipeline(data="data", results="results", quick=False):
         older = {s: i["sha256"] for s, i in index[name]["corpus"].items()} != {s: corpus_sha.get(s) for s in index[name]["corpus"]}
         add("PROBLEM" if bad or older else "ok", f"index {name}",
             f"{index[name]['rows']:,} rows" if not (bad or older) else f"{bad[0] if bad else 'made from an older corpus'}; run build-index --encoder {name} --restart")
-        for split in ("validation", "train"):
-            meta = load(os.path.join(data, "processed", "retrieval", name, f"{split}.json"))
-            if meta is None:
-                continue
-            files = {n: f["sha256"] for n, f in index[name]["files"].items()}
-            stale = meta["question_file_sha256"] != questions.get(split) or meta["index_files"] != files
-            level = "PROBLEM" if stale else "TODO" if meta["limit"] else "ok"
-            add(level, f"search {name} {split}",
-                f"made from other questions or another index; run retrieve --method {name} --split {split}" if stale
-                else f"only the first {meta['limit']} questions (--limit); run retrieve without --limit" if meta["limit"]
-                else f"top {meta['k']} for {meta['questions']} questions")
+    for meta_path in sorted(glob.glob(os.path.join(data, "processed", "retrieval", "*", "*.json"))):
+        method, split = os.path.basename(os.path.dirname(meta_path)), os.path.basename(meta_path)[:-5]
+        meta = load(meta_path)
+        try:
+            problem = search_problem(data, method, split, meta, index, questions.get(split))
+        except SystemExit:
+            problem = "not a method of this code"
+        level = "PROBLEM" if problem else "TODO" if meta["limit"] else "ok"
+        add(level, f"search {method} {split}",
+            f"{problem}; run retrieve --method {method} --split {split}" if problem
+            else f"only the first {meta['limit']} questions (--limit); run retrieve without --limit" if meta["limit"]
+            else f"top {meta['k']} for {meta['questions']} questions")
     for info_path in sorted(glob.glob(os.path.join(results, "*", "*", "*", "*", "run.json"))):
         info, folder = load(info_path), os.path.dirname(info_path)
         label = "/".join(folder.replace("\\", "/").split("/")[-4:])

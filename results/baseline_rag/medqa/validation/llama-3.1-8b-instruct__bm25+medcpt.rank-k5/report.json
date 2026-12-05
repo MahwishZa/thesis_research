@@ -1,0 +1,64 @@
+{
+  "run": {
+    "system": "baseline_rag",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "llama-3.1-8b-instruct",
+    "model_settings": {
+      "id": "meta-llama/llama-3.1-8b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 1024,
+      "route": [
+        "deepinfra/fp8"
+      ]
+    },
+    "prompt": "rag_baseline_v1",
+    "prompt_sha256": "b81075752b273ed7404f0339d83186e393bc9fb63e20eadda213bfb0c1afbd8c",
+    "retrieval": {
+      "method": "bm25+medcpt.rank",
+      "k": 5,
+      "hits_sha256": "407495a93f73ccfff482c6e1e86eaf13a179f7700e0402a781cf33237c854669",
+      "index_files": {
+        "bm25/docs.bin": "b1c9216a22309aeb6a819fa1bab555916d3baca4407517666f52c49a670c0a9a",
+        "bm25/tfs.bin": "788c2f532a0d5e94517d8d72bcf60c7ec10615bc73f4a79aa186fce0522372b7",
+        "bm25/lengths.bin": "82d74b56ca16b042323d3be5d25a99da78630f6ababaf10d1cba016e734c44cf",
+        "bm25/vocab.json": "e25ee77963a40dd1307edd63dea8ac3e7404f9dc91604296ae0e3650e1d16c1a",
+        "bm25/ids.txt": "17708f89ce720c2b68b08834fc94340b1a1256d0989ea6539488cf53a4b1d3c1",
+        "medcpt/embeddings.npy": "1d3f89670cd46bf076cb44ce8c2a471492c3ba0560860ebe032ea3f6d3d4dcde",
+        "medcpt/ids.txt": "17708f89ce720c2b68b08834fc94340b1a1256d0989ea6539488cf53a4b1d3c1"
+      }
+    }
+  },
+  "status": "complete",
+  "questions": 1272,
+  "answered": 1272,
+  "correct": 818,
+  "accuracy": 0.6431,
+  "accuracy_95ci_wilson": [
+    0.6164,
+    0.6689
+  ],
+  "readable_answers": 1245,
+  "invalid_answers": 27,
+  "refusals": 0,
+  "truncated": 27,
+  "letters_chosen": {
+    "A": 315,
+    "B": 317,
+    "C": 320,
+    "D": 293
+  },
+  "letters_true": {
+    "A": 330,
+    "B": 316,
+    "C": 352,
+    "D": 274
+  },
+  "majority_letter_accuracy": 0.2767,
+  "tokens_in": 1489068,
+  "tokens_out": 495552,
+  "mean_seconds": 3.84
+}

@@ -23,7 +23,7 @@ from src.data.preprocessing import DATASETS, load_questions, question_file
 from src.models.model import MODELS, Client
 from src.pipelines.llm_only import ANSWER_FORMAT, PAPER_PROMPT, config_sha256, format_question, run, run_folder
 from src.retrieval.corpus import SOURCES, corpus_inputs, read_chunks
-from src.retrieval.retriever import committed_index
+from src.retrieval.retriever import committed_index, index_report, parse_method, search_problem
 from src.utils import file_sha256, get_logger, load_env, read_jsonl, text_sha256
 
 PROMPT_NAME = "rag_baseline_v1"
@@ -49,13 +49,14 @@ def load_hits(data, method, split, k):
         raise SystemExit(f"no search results in {folder}: run python -m src.main retrieve --method {method} --split {split} first")
     with open(meta_path, encoding="utf-8") as f:
         meta = json.load(f)
-    _, section = committed_index(data, method)
+    components, _ = parse_method(method)
+    for c in components:
+        committed_index(data, c)                       # every index the search used is still the committed one
     if meta["limit"] is not None:
         raise SystemExit(f"{meta_path} is a partial search (--limit {meta['limit']}); run retrieve again without --limit")
-    if meta["question_file_sha256"] != file_sha256(question_file(data, "medqa", split)):
-        raise SystemExit(f"{meta_path} was made from other questions; run retrieve again")
-    if meta["index_files"] != {n: f["sha256"] for n, f in section["files"].items()}:
-        raise SystemExit(f"{meta_path} was made with another index; run retrieve again")
+    problem = search_problem(data, method, split, meta, index_report(data), file_sha256(question_file(data, "medqa", split)))
+    if problem:
+        raise SystemExit(f"{meta_path} is not current ({problem}); run retrieve again")
     if k > meta["k"]:
         raise SystemExit(f"--k {k} is more than the {meta['k']} hits kept by retrieve; run retrieve with --k {k} or more")
     hits = {r["id"]: [h["id"] for h in r["hits"]][:k] for r in read_jsonl(hits_path)}
@@ -79,7 +80,8 @@ def baseline_rag_main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m src.main baseline-rag", description="The standard RAG system: retrieved passages "
                                  "and the question go to one model (validation split).")
     ap.add_argument("--model", required=True, choices=sorted(MODELS))
-    ap.add_argument("--method", required=True, choices=["bm25", "medcpt"], help="which search results (made by retrieve) to use")
+    ap.add_argument("--method", required=True, help="which search results (made by retrieve) to use: bm25, medcpt, bge or a fusion "
+                    "such as medcpt+bge.rank")
     ap.add_argument("--k", type=int, default=5, help="passages per question (default 5)")
     ap.add_argument("--dataset", default="medqa", choices=sorted(DATASETS))
     ap.add_argument("--workers", type=int, default=1, help="questions asked at the same time (default 1)")

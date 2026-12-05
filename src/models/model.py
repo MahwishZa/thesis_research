@@ -1,10 +1,17 @@
 """The answering models and their client (OpenRouter's chat API; plain Python, no package needed).
 
-The models of this study (agreed by the researcher, 2026-12-03): one per family, all open-weight and low-cost on OpenRouter:
+The models of this study (agreed by the researcher, 2026-12-03):
   llama-3.1-8b-instruct          Meta; the cheap reader used to choose the retrieval method; closest to the paper's Llama-3-8B
   mistral-small-3.2-24b-instruct Mistral AI; the Mistral representative
+  gpt-4o-mini-2024-07-18         OpenAI; the small model of the GPT-4o family, a cheaper stand-in for the base paper's GPT-4o backbone
+                                 (GPT-4o itself costs about $7 per closed-book test run, more than the budget; a reported deviation;
+                                 the dated snapshot is pinned so that the model cannot change under the study)
+All three run in the same setting: temperature 0, seed 0, at most 1,024 output tokens (the researcher: "the GPT-4o model must run in
+the same setting as the other two LLMs"; then "Use gpt-4o-mini instead")
 Each model is pinned to one host endpoint ("route", with no fallback), so that every answer of a run comes from the same host
-and precision. The researcher chose fp8 hosts with seed support for all three (2026-12-04: "Yes, fp8 for all three"), from her `python -m src.main models --endpoints` listing of 2026-12-04.
+and precision. The researcher chose fp8 hosts with seed support for the two open models (2026-12-04: "Yes, fp8 for all three"),
+from her `python -m src.main models --endpoints` listing of 2026-12-04. GPT-4o-mini is pinned to OpenAI's own endpoint (tag "openai",
+seed supported ✔ the same listing; no fallback).
 
 The base paper (RAG², Sohn et al., NAACL 2025, Table 2) uses Llama-3-8B-Instruct, Meerkat-7B and GPT-4o as backbones. OpenRouter
 no longer lists Llama-3-8B-Instruct (checked 2026-12-03), so the hosted open model here is Llama-3.1-8B-Instruct, the same
@@ -30,6 +37,8 @@ MODELS = {
                               "route": ["deepinfra/fp8"]},                                # $0.02 / $0.04
     "mistral-small-3.2-24b-instruct": {"id": "mistralai/mistral-small-3.2-24b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 1024,
                                        "route": ["deepinfra/fp8/flex"]},                  # $0.06 / $0.16
+    "gpt-4o-mini-2024-07-18": {"id": "openai/gpt-4o-mini-2024-07-18", "temperature": 0.0, "seed": 0, "max_tokens": 1024,
+                          "route": ["openai"]},                                           # $0.15 / $0.60 (her listing, 2026-12-04)
 }
 KEY_NAME = "OPENROUTER_API_KEY"
 RETRY_CODES = {408, 409, 429, 500, 502, 503, 504, 529}

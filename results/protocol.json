@@ -14,7 +14,8 @@
  },
  "models": {
   "llama-3.1-8b-instruct": "Meta; cheap reader for choosing the retrieval method",
-  "mistral-small-3.2-24b-instruct": "Mistral AI family"
+  "mistral-small-3.2-24b-instruct": "Mistral AI family",
+  "gpt-4o-mini-2024-07-18": "OpenAI; the small GPT-4o-family model, a cheaper stand-in for the base paper's GPT-4o backbone"
  },
  "decoding": "temperature 0, seed 0, at most 1,024 output tokens, one host pinned per model (allow_fallbacks false)",
  "prompt": "rag2_cot_v1: the base paper's chain-of-thought prompt word for word plus one line asking for a last line 'Answer: <letter>'; baseline_rag adds the retrieved passages; the same prompt for every model and split",
@@ -31,8 +32,7 @@
  ],
  "metrics": {
   "primary": "accuracy with Wilson's 95% score interval (Wilson 1927); the majority-letter baseline reported beside it",
-  "comparisons": "McNemar's exact test on paired runs (McNemar 1947); Holm's correction over the comparisons of one step (Holm 1979)",
-  "retrieval_support": "R2MED MedQA-Diag (118 queries with gold relevance labels): nDCG@10 per retriever; free; supporting evidence only"
+  "comparisons": "McNemar's exact test on paired runs (McNemar 1947); Holm's correction over the comparisons of one step (Holm 1979)"
  },
  "decision_rule": "a more complex component is kept only if it is significantly better on validation (Holm-corrected within its step); ties keep the simpler one",
  "minimum_detectable_effect": "about 3 percentage points on 1,272 paired validation questions (80% power, two-sided alpha 0.05, assuming 15% discordant pairs; to be measured)",

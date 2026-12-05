@@ -137,5 +137,74 @@
         "sha256": "17708f89ce720c2b68b08834fc94340b1a1256d0989ea6539488cf53a4b1d3c1"
       }
     }
+  },
+  "bge": {
+    "encoder": {
+      "encoder": "bge",
+      "model": "BAAI/bge-large-en-v1.5",
+      "revision": "d4aa6901d3a41ba39fb536a557fa166f842b0e09",
+      "precision": "float16",
+      "max_tokens": 512,
+      "dim": 1024,
+      "vector": "cls pooling, length 1; inner product",
+      "input": "passage text"
+    },
+    "sources": [
+      "textbooks",
+      "cpg",
+      "pubmed"
+    ],
+    "corpus": {
+      "textbooks": {
+        "file": "processed/corpus/textbooks.jsonl",
+        "sha256": "feb16ec47eeeafa5ed5780ef83914a9da4501e70d3e2d6bd9d0dc75ceed219db",
+        "chunks": 136072
+      },
+      "cpg": {
+        "file": "processed/corpus/cpg.jsonl",
+        "sha256": "7b413c9c0f107182c08f483a86a358c8ec01dd8331cac44c74fb8a76cd32b3d7",
+        "chunks": 605868
+      },
+      "pubmed": {
+        "file": "processed/corpus/pubmed.jsonl",
+        "sha256": "6be8a75fb1d33b4763204200d980cfb32947f50b41fa663fd056a7d7c48a461a",
+        "chunks": 637937
+      }
+    },
+    "rows": 1379877,
+    "dim": 1024,
+    "dtype": "float16 (<f2)",
+    "row_ranges": {
+      "textbooks": [
+        0,
+        136072
+      ],
+      "cpg": [
+        136072,
+        741940
+      ],
+      "pubmed": [
+        741940,
+        1379877
+      ]
+    },
+    "device": "cuda",
+    "gpu": "NVIDIA GeForce RTX 2050",
+    "batch_size": 32,
+    "files": {
+      "embeddings.npy": {
+        "file": "processed/index/bge/embeddings.npy",
+        "sha256": "576b878ac8b9db8f1072a7aa721dcd1b5985cbbb44df015b2f45f5db03129660"
+      },
+      "ids.txt": {
+        "file": "processed/index/bge/ids.txt",
+        "sha256": "17708f89ce720c2b68b08834fc94340b1a1256d0989ea6539488cf53a4b1d3c1"
+      }
+    },
+    "last_session": {
+      "rows_encoded": 1379877,
+      "seconds": 23769.3,
+      "rows_per_second": 58.1
+    }
   }
 }

@@ -330,6 +330,9 @@ class FakeEncoder:
     def __init__(self, revision="r1", fail_after=None, uneven=False):
         self.revision, self.fail_after, self.uneven, self.items = revision, fail_after, uneven, []
 
+    def document_input(self, chunk):
+        return article_input(chunk)
+
     def describe(self):
         return {"encoder": "fake", "model": "fake/article", "revision": self.revision, "device": "cpu", "gpu": None,
                 "precision": "float32", "max_tokens": 512, "dim": 3}
@@ -610,6 +613,69 @@ class SearchCommandTests(unittest.TestCase):
             retriever.retrieve_main(["--data", self.d, "--method", "medcpt"])
         self.assertFalse(os.path.exists(os.path.join(self.d, "processed", "retrieval", "medcpt", "validation.jsonl")))
 
+    def fusion_ready(self):
+        with mock.patch.dict(indexer.ENCODERS, {"medcpt": lambda: FakeEncoder()}):
+            indexer.build_index_main(["--data", self.d, "--batch-size", "2"])
+        self.bm25()
+        with mock.patch.dict(retriever.QUERY_ENCODERS, {"medcpt": FakeQueryEncoder}):
+            retriever.retrieve_main(["--data", self.d, "--method", "medcpt", "--k", "100"])
+        retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "100"])
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed here (it is on the researcher's laptop)")
+    def test_a_fusion_search_fuses_the_saved_component_searches_and_records_where_it_comes_from(self):
+        self.fusion_ready()
+        for mode in ("rank", "score"):
+            method = f"bm25+medcpt.{mode}"
+            retriever.retrieve_main(["--data", self.d, "--method", method, "--k", "3"])
+            folder = os.path.join(self.d, "processed", "retrieval")
+            parts = [{h["id"]: [(x["id"], x["score"]) for x in h["hits"]] for h in self.retrieved(c)} for c in ("bm25", "medcpt")]
+            for hit in self.retrieved(method):
+                self.assertEqual([x["id"] for x in hit["hits"]], [c for c, _ in retriever.fuse([p[hit["id"]] for p in parts], mode, 3)])
+            with open(os.path.join(folder, method, "validation.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+            self.assertEqual(meta["components"], {c: file_sha256(os.path.join(folder, c, "validation.jsonl")) for c in ("bm25", "medcpt")})
+            self.assertEqual(meta["fusion"]["mode"], mode)
+            self.assertTrue(all(name.startswith(("bm25/", "medcpt/")) for name in meta["index_files"]))
+            self.assertEqual(meta["limit"], None)
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed here (it is on the researcher's laptop)")
+    def test_a_fusion_refuses_missing_short_partial_or_changed_component_searches_and_writes_nothing(self):
+        self.fusion_ready()
+        out = os.path.join(self.d, "processed", "retrieval", "bm25+medcpt.rank", "validation.jsonl")
+        fuse = lambda *extra: retriever.retrieve_main(["--data", self.d, "--method", "bm25+medcpt.rank", *extra])      # noqa: E731
+        with self.assertRaises(SystemExit):
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25+medcpt+bge.rank"])                  # no bge search
+        retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "10"])                         # kept fewer than the pool
+        with self.assertRaises(SystemExit):
+            fuse()
+        retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "100", "--limit", "2"])        # a partial search
+        with self.assertRaises(SystemExit):
+            fuse()
+        retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "100"])
+        with open(os.path.join(self.d, "processed", "medqa", "validation.jsonl"), "ab") as f:                # other questions now
+            f.write(b"\n")
+        with self.assertRaises(SystemExit):
+            fuse()
+        self.assertFalse(os.path.exists(out))
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed here (it is on the researcher's laptop)")
+    def test_a_fusion_is_stale_when_a_component_is_searched_again_and_the_rag_run_and_status_notice(self):
+        self.fusion_ready()
+        retriever.retrieve_main(["--data", self.d, "--method", "bm25+medcpt.rank", "--k", "3"])
+        write_json(os.path.join(self.d, "processed", "medqa", "report.json"), {"splits": {
+            split: {"sha256": file_sha256(os.path.join(self.d, "processed", "medqa", "validation.jsonl")) if split == "validation" else "-",
+                    "written": 0} for split in ("train", "validation", "test")}})
+        hits, info = baseline_rag.load_hits(self.d, "bm25+medcpt.rank", "validation", 2)
+        self.assertEqual(hits, {h["id"]: [x["id"] for x in h["hits"]][:2] for h in self.retrieved("bm25+medcpt.rank")})
+        self.assertEqual(info["method"], "bm25+medcpt.rank")
+        row = lambda: {stage: level for level, stage, _ in status.check_pipeline(self.d, os.path.join(self.d, "results"))}[     # noqa: E731
+            "search bm25+medcpt.rank validation"]
+        self.assertEqual(row(), "ok")
+        retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "100", "--limit", "2"])      # a component changes
+        with self.assertRaises(SystemExit):
+            baseline_rag.load_hits(self.d, "bm25+medcpt.rank", "validation", 2)
+        self.assertEqual(row(), "PROBLEM")
+
 
 LEAK_CHUNK = "The Quick Brown Fox jumps over the lazy Dog near the old river bank today."
 LEAK_CORPUS = {"textbooks": [{"id": "textbook-a-00000", "text": LEAK_CHUNK}],
@@ -787,12 +853,12 @@ class StatusTests(unittest.TestCase):
     def levels(self, d, **kwargs):
         return {stage: level for level, stage, _ in status.check_pipeline(d, self.results, **kwargs)}
 
-    def test_a_complete_pipeline_has_no_problem_and_only_the_missing_dense_index_is_to_do(self):
+    def test_a_complete_pipeline_has_no_problem_and_only_the_missing_dense_indexes_are_to_do(self):
         with tempfile.TemporaryDirectory() as d:
             self.build(d)
             levels = self.levels(d)
-            self.assertEqual({s for s, level in levels.items() if level != "ok"}, {"index medcpt"})
-            self.assertEqual(levels["index medcpt"], "TODO")
+            self.assertEqual({s for s, level in levels.items() if level != "ok"}, {"index medcpt", "index bge"})
+            self.assertEqual((levels["index medcpt"], levels["index bge"]), ("TODO", "TODO"))
             self.assertEqual(status.status_main(["--data", d, "--results", self.results]), 0)
 
     def test_each_kind_of_damage_is_reported_as_a_problem_or_a_job_to_do(self):

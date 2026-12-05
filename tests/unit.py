@@ -389,6 +389,9 @@ class LlmTests(unittest.TestCase):
         pinned = model.chat_request({**model.MODELS["llama-3.1-8b-instruct"], "route": ["deepinfra"]}, "hello")
         self.assertEqual(pinned["provider"], {"order": ["deepinfra"], "allow_fallbacks": False})
 
+    def test_every_model_runs_in_the_same_setting_one_output_limit_greedy_with_a_seed(self):
+        self.assertEqual({(c["temperature"], c["seed"], c["max_tokens"]) for c in model.MODELS.values()}, {(0.0, 0, 1024)})
+
     def test_every_model_decodes_greedily_as_in_the_paper(self):
         for name, cfg in model.MODELS.items():
             with self.subTest(model=name):
@@ -431,12 +434,16 @@ class LlmTests(unittest.TestCase):
                          (0.05, 0.08))
         self.assertFalse(model.model_rows({"data": []})[0]["found"])
 
-    def test_the_three_agreed_models_are_listed_and_their_hosts_are_read(self):
+    def test_the_three_models_are_listed_and_their_hosts_are_read(self):
         self.assertEqual({n: c["id"] for n, c in model.MODELS.items()},
                          {"llama-3.1-8b-instruct": "meta-llama/llama-3.1-8b-instruct",
-                          "mistral-small-3.2-24b-instruct": "mistralai/mistral-small-3.2-24b-instruct"})
-        self.assertEqual({n: c["route"] for n, c in model.MODELS.items()},                   # the fp8 hosts she chose
-                         {"llama-3.1-8b-instruct": ["deepinfra/fp8"], "mistral-small-3.2-24b-instruct": ["deepinfra/fp8/flex"]})
+                          "mistral-small-3.2-24b-instruct": "mistralai/mistral-small-3.2-24b-instruct",
+                          "gpt-4o-mini-2024-07-18": "openai/gpt-4o-mini-2024-07-18"})
+        self.assertEqual({n: c["route"] for n, c in model.MODELS.items()},                   # the fp8 hosts she chose; GPT-4o-mini: OpenAI itself
+                         {"llama-3.1-8b-instruct": ["deepinfra/fp8"], "mistral-small-3.2-24b-instruct": ["deepinfra/fp8/flex"],
+                          "gpt-4o-mini-2024-07-18": ["openai"]})
+        self.assertEqual(model.chat_request(model.MODELS["gpt-4o-mini-2024-07-18"], "q")["provider"],
+                         {"order": ["openai"], "allow_fallbacks": False})
         reply = {"data": {"id": "x", "endpoints": [
             {"provider_name": "HostA", "tag": "hosta/bf16", "quantization": "bf16", "pricing": {"prompt": "0.0000001", "completion": "0.0000003"},
              "context_length": 262144, "supported_parameters": ["temperature", "seed"]},
@@ -522,6 +529,55 @@ class IndexTests(unittest.TestCase):
         self.assertIsNone(embeddings.revision_from_path("/data/models/config.json"))
         self.assertEqual((embeddings.MEDCPT["article"], embeddings.MEDCPT["max_tokens"], embeddings.MEDCPT["dim"]),
                          ("ncbi/MedCPT-Article-Encoder", {"article": 512, "query": 64}, 768))
+
+    def test_bge_large_is_the_one_general_encoder_and_only_its_questions_get_the_search_instruction(self):
+        self.assertEqual(sorted(embeddings.DENSE), ["bge"])                               # E5 was dropped by the researcher
+        cfg = embeddings.DENSE["bge"]
+        self.assertEqual((cfg["repo"], cfg["dim"], cfg["pooling"]), ("BAAI/bge-large-en-v1.5", 1024, "cls"))
+        self.assertEqual(embeddings.prefixed("bge", "query", ["why?"]), ["Represent this sentence for searching relevant passages: why?"])
+        self.assertEqual(embeddings.prefixed("bge", "document", ["a passage"]), ["a passage"])
+        self.assertEqual(sorted(indexer.ENCODERS), ["bge", "medcpt"])
+        self.assertEqual(sorted(retriever.QUERY_ENCODERS), ["bge", "medcpt"])
+
+
+class FusionTests(unittest.TestCase):
+    def test_method_names_are_single_searches_or_fusions_of_two_or_more_in_the_fixed_order(self):
+        self.assertEqual(retriever.parse_method("bm25"), (["bm25"], None))
+        self.assertEqual(retriever.parse_method("medcpt+bge.rank"), (["medcpt", "bge"], "rank"))
+        self.assertEqual(retriever.parse_method("bm25+medcpt+bge.score"), (["bm25", "medcpt", "bge"], "score"))
+        for bad in ("e5", "bge+medcpt.rank", "medcpt.rank", "medcpt+bge", "medcpt+bge.mean", "medcpt+medcpt.rank", "medcpt+e5.rank", ""):
+            with self.assertRaises(SystemExit, msg=bad):
+                retriever.parse_method(bad)
+
+    def test_rank_fusion_adds_one_over_60_plus_rank_and_score_fusion_adds_min_max_scaled_scores(self):
+        a = [("x", 9.0), ("y", 5.0), ("z", 1.0)]
+        b = [("y", 0.9), ("w", 0.5)]
+        rank = dict(retriever.fuse([a, b], "rank", 10))
+        self.assertAlmostEqual(rank["x"], 1 / 61)
+        self.assertAlmostEqual(rank["y"], 1 / 62 + 1 / 61)
+        self.assertAlmostEqual(rank["w"], 1 / 62)
+        score = dict(retriever.fuse([a, b], "score", 10))
+        self.assertAlmostEqual(score["x"], 1.0)                                              # (9-1)/(9-1); absent from b: 0
+        self.assertAlmostEqual(score["y"], 0.5 + 1.0)                                        # (5-1)/8 + (0.9-0.5)/0.4
+        self.assertAlmostEqual(score["z"], 0.0)
+        self.assertAlmostEqual(score["w"], 0.0)
+        self.assertEqual([c for c, _ in retriever.fuse([a, b], "score", 10)], ["y", "x", "w", "z"])       # ties: the smaller id first
+        self.assertEqual([c for c, _ in retriever.fuse([a, b], "rank", 2)], ["y", "x"])                # only the k best are kept
+
+    def test_a_list_with_equal_scores_counts_one_for_each_chunk_and_an_empty_list_counts_nothing(self):
+        self.assertEqual(retriever.fuse([[("a", 2.0), ("b", 2.0)], []], "score", 5), [("a", 1.0), ("b", 1.0)])
+
+    def test_only_the_first_100_hits_of_a_component_are_fused(self):
+        hits = [(f"c{i:03d}", 200.0 - i) for i in range(150)]
+        fused = retriever.fuse([hits], "rank", 500)
+        self.assertEqual(len(fused), retriever.POOL)
+
+    def test_the_files_a_fusion_depends_on_are_those_of_its_components_by_component(self):
+        report = {"bm25": {"files": {"docs.bin": {"sha256": "a"}}}, "medcpt": {"files": {"embeddings.npy": {"sha256": "b"}}}}
+        self.assertEqual(retriever.search_files(report, "bm25"), {"docs.bin": "a"})
+        self.assertEqual(retriever.search_files(report, "bm25+medcpt.rank"), {"bm25/docs.bin": "a", "medcpt/embeddings.npy": "b"})
+        with self.assertRaises(KeyError):
+            retriever.search_files(report, "medcpt+bge.score")
 
 
 class SearchTests(unittest.TestCase):
