@@ -1,0 +1,48 @@
+{
+  "method": "McNemar's exact test over questions; Holm over the pairs of this file",
+  "answer_rule": "standard",
+  "pairs": [
+    {
+      "a": "results/llm_only/medqa/test/gpt-4o-mini-2024-07-18",
+      "b": "results/llm_only/medqa/test/mistral-small-3.2-24b-instruct",
+      "dataset": "medqa",
+      "split": "test",
+      "questions": 1273,
+      "accuracy_a": 0.7918,
+      "accuracy_b": 0.8162,
+      "difference": -0.0244,
+      "only_a_right": 91,
+      "only_b_right": 122,
+      "p_mcnemar": 0.039573,
+      "p_holm": 0.039573
+    },
+    {
+      "a": "results/llm_only/medqa/test/gpt-4o-mini-2024-07-18",
+      "b": "results/llm_only/medqa/test/llama-3.1-8b-instruct",
+      "dataset": "medqa",
+      "split": "test",
+      "questions": 1273,
+      "accuracy_a": 0.7918,
+      "accuracy_b": 0.6206,
+      "difference": 0.1712,
+      "only_a_right": 294,
+      "only_b_right": 76,
+      "p_mcnemar": 0.0,
+      "p_holm": 0.0
+    },
+    {
+      "a": "results/llm_only/medqa/test/mistral-small-3.2-24b-instruct",
+      "b": "results/llm_only/medqa/test/llama-3.1-8b-instruct",
+      "dataset": "medqa",
+      "split": "test",
+      "questions": 1273,
+      "accuracy_a": 0.8162,
+      "accuracy_b": 0.6206,
+      "difference": 0.1956,
+      "only_a_right": 315,
+      "only_b_right": 66,
+      "p_mcnemar": 0.0,
+      "p_holm": 0.0
+    }
+  ]
+}

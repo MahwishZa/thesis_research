@@ -1,6 +1,6 @@
 """The answering models and their client (OpenRouter's chat API; plain Python, no package needed).
 
-The models of this study (agreed by the researcher, 2026-12-03):
+The models of this study (agreed by the researcher, 2026-12-03; the third model is GPT-4o-mini since 2026-12-04, "Use gpt-4o-mini instead"):
   llama-3.1-8b-instruct          Meta; the cheap reader used to choose the retrieval method; closest to the paper's Llama-3-8B
   mistral-small-3.2-24b-instruct Mistral AI; the Mistral representative
   gpt-4o-mini-2024-07-18         OpenAI; the small model of the GPT-4o family, a cheaper stand-in for the base paper's GPT-4o backbone

@@ -62,6 +62,10 @@ def parse_answer(text, letters):
     return None
 
 
+ANSWER_RULES = {"standard": parse_answer}
+STUDY_RULE = "standard"      # the answer rule of the whole study; to change it, add a rule above and change this name, then read every run again
+
+
 def config_sha256(settings):
     """The fingerprint of a run's configuration (its settings, keys sorted)."""
     return hashlib.sha256(json.dumps(settings, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -107,10 +111,13 @@ def record_run(registry, settings, out_dir, status, answered, total):
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
-def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None, make_prompt=None, extra=None):
+def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None, make_prompt=None, extra=None, limit=None, parse=None):
     """Asks every question not yet answered in out_dir/predictions.jsonl. `ask(text)` returns the reply dict of src.models.model.
-    `make_prompt(q)` builds the prompt (default: the closed-book prompt); `extra(q)` gives fields added to the question's saved record.
-    Returns the number of answers now saved. An API error stops the run after the answers already on their way are saved."""
+    `make_prompt(q)` builds the prompt (default: the closed-book prompt); `extra(q)` gives fields added to the question's saved record;
+    `parse(text, letters)` reads the answer letter (default: the study's rule, ANSWER_RULES[STUDY_RULE]).
+    With `limit`, no more than that many answers are saved in all (a short check of the settings): the run is then "stopped" and the same
+    command without `limit` finishes it, asking only the rest. Returns the number of answers now saved. An API error stops the run after
+    the answers already on their way are saved."""
     log = log or get_logger("run")
     make_prompt = make_prompt or llm_only_prompt
     pred_path, info_path = os.path.join(out_dir, "predictions.jsonl"), os.path.join(out_dir, "run.json")
@@ -126,6 +133,8 @@ def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None, m
         log.warning(f"{pred_path}: {cut} bytes of a half-written last line were cut off; that question is asked again")
     done = {r["id"] for r in read_jsonl(pred_path)} if os.path.exists(pred_path) else set()
     todo = [q for q in questions if q["id"] not in done]
+    if limit is not None:
+        todo = todo[:max(0, limit - len(done))]
     log.info(f"{settings['model']} on {settings['dataset']}: {len(questions)} questions, {len(done)} already answered, {len(todo)} to ask")
     write_json(info_path, {"settings": settings, "status": "running", "answered": len(done), "of": len(questions)})
     failure, pending, queue = None, {}, iter(todo)
@@ -156,7 +165,7 @@ def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None, m
                     except ApiError as e:
                         failure = failure or e
                         continue
-                    pred = parse_answer(reply["text"], list(q["options"]))
+                    pred = (parse or ANSWER_RULES[STUDY_RULE])(reply["text"], list(q["options"]))
                     record = {"id": q["id"], "pred": pred, "valid": pred is not None, "raw_output": reply["text"],
                               "finish_reason": reply.get("finish_reason"), "served_by": reply.get("served_by"),
                               "tokens_in": reply.get("tokens_in"), "tokens_out": reply.get("tokens_out"), "seconds": round(seconds, 2),
@@ -171,7 +180,8 @@ def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None, m
     finally:
         complete = len(done) == len(questions)
         write_json(info_path, {"settings": settings, "status": "complete" if complete else "stopped", "answered": len(done),
-                               "of": len(questions), "config_sha256": config_sha256(settings), "code_commit": code_commit()})
+                               "of": len(questions), "config_sha256": config_sha256(settings), "code_commit": code_commit(),
+                               "answer_rule_at_run": STUDY_RULE if parse is None else "custom"})
         record_run(registry, settings, out_dir, "complete" if complete else "stopped", len(done), len(questions))
     if failure:
         raise SystemExit(f"stopped after {len(done)}/{len(questions)}: {failure}; run the same command again to continue")
@@ -190,6 +200,7 @@ def llm_only_main(argv=None):
     ap.add_argument("--split", default="validation", choices=["validation", "test"],
                     help="validation for every choice (default); test only for configurations frozen in results/final_protocol.json")
     ap.add_argument("--workers", type=int, default=1, help="questions asked at the same time (default 1)")
+    ap.add_argument("--limit", type=int, help="validation only: ask no more than this many questions in all (a short, cheap check; the same command without it finishes the run)")
     ap.add_argument("--allow-paid", action="store_true", help="allow the calls, which cost credit")
     ap.add_argument("--dry-run", action="store_true", help="print the first two prompts; no call, no key needed")
     ap.add_argument("--data", default="data")
@@ -197,6 +208,8 @@ def llm_only_main(argv=None):
     ap.add_argument("--env-file", default=".env")
     a = ap.parse_args(argv)
     log = get_logger("llm-only")
+    if a.limit is not None and (a.limit < 1 or a.split == "test"):
+        raise SystemExit("--limit must be at least 1 and is for the validation split only: the test split is run whole, once")
     questions = load_questions(a.data, a.dataset, a.split)
     qpath = question_file(a.data, a.dataset, a.split)
     settings = {"system": "llm_only", "dataset": a.dataset, "split": a.split, "questions": qpath.replace("\\", "/"),
@@ -217,5 +230,5 @@ def llm_only_main(argv=None):
     if unusable:
         log.warning(f"{a.env_file}: lines {unusable} are not NAME=value and were skipped")
     client = Client(a.model, log)
-    run(questions, client.ask, out_dir, settings, workers=a.workers, log=log, registry=os.path.join(a.results, "experiments.jsonl"))
+    run(questions, client.ask, out_dir, settings, workers=a.workers, log=log, registry=os.path.join(a.results, "experiments.jsonl"), limit=a.limit)
     return 0

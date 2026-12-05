@@ -306,10 +306,18 @@ class PromptAndAnswerTests(unittest.TestCase):
         for text, expected in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(llm_only.parse_answer(text, letters), expected)
-        for text, expected in {"Reasoning.\nFinal answer: Answer: B": "B", "Final answer: Answer: B\nNote. Answer: D": "D", "Final answer: Answer: E": None,
-                               "Answer: Anaemia is likely": None, "Answer: C. Intubation. Earlier: Answer: A": "C"}.items():
+
+    def test_the_answer_rule_reads_a_doubled_label_and_lets_a_clear_last_line_win(self):
+        letters = list("ABCD")
+        cases = {"Reasoning.\nFinal answer: Answer: B": "B", "Therefore, the final answer is: Answer: D": "D",
+                 "I think Answer: C is right.": "C", "Final answer: Answer: B\nNote. Answer: D": "D", "Final answer: Answer: E": None,
+                 "Answer: Anaemia is likely": None, "": None, "Answer: C. Intubation. Earlier: Answer: A": "C",
+                 "Some reasoning.\nAnswer: C": "C", "The answer is B.\nAnswer: A": "A", "Answer: Intubation (C)": None}
+        for text, expected in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(llm_only.parse_answer(text, letters), expected)
+        self.assertEqual(sorted(llm_only.ANSWER_RULES), ["standard"])
+        self.assertEqual(llm_only.STUDY_RULE, "standard")                                              # the study's one rule
 
 
 class RunTests(unittest.TestCase):

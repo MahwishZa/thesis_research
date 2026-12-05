@@ -17,6 +17,7 @@ from collections import Counter
 
 from src.data.preprocessing import load_questions, question_file
 from src.evaluation.metrics import holm, mcnemar_exact, wilson
+from src.pipelines import llm_only
 from src.utils import get_logger, read_jsonl, text_sha256, write_json
 
 
@@ -30,6 +31,27 @@ def load_run(folder):
             raise SystemExit(f"{folder}: {p['id']} is answered twice")
         predictions[p["id"]] = p
     return info["settings"], info["status"], predictions
+
+
+def resolve_rule(rule):
+    """The answer rule to read with: "study" is the one rule of the whole study (llm_only.STUDY_RULE), another name is a rule of
+    llm_only.ANSWER_RULES, "recorded" the letters each run saved when it was made."""
+    return llm_only.STUDY_RULE if rule == "study" else rule
+
+
+def reread(predictions, questions, rule):
+    """The predictions with the answer letter read again from each saved reply by `rule` (see resolve_rule); the files on disk stay as they
+    are. "recorded" keeps the letters saved by the run."""
+    rule = resolve_rule(rule)
+    if rule == "recorded":
+        return predictions
+    options = {q["id"]: list(q["options"]) for q in questions}
+    out = {}
+    for i, p in predictions.items():
+        reread_it = i in options and "raw_output" in p          # a record without its saved reply keeps the letter it has
+        pred = llm_only.ANSWER_RULES[rule](p["raw_output"] or "", options[i]) if reread_it else p.get("pred")
+        out[i] = {**p, "pred": pred, "valid": pred is not None}
+    return out
 
 
 def correct_by_id(questions, predictions):
@@ -58,7 +80,7 @@ def report(questions, predictions):
             "mean_seconds": round(sum(p.get("seconds") or 0 for p in answered) / len(answered), 2) if answered else None}
 
 
-def evaluate_folder(folder, data="data", allow_incomplete=False):
+def evaluate_folder(folder, data="data", allow_incomplete=False, answer_rule="study"):
     settings, status, predictions = load_run(folder)
     if status != "complete" and not allow_incomplete:
         raise SystemExit(f"{folder}: the run is {status}; finish it first (or use --allow-incomplete for a format check)")
@@ -69,23 +91,29 @@ def evaluate_folder(folder, data="data", allow_incomplete=False):
     unknown = set(predictions) - {q["id"] for q in questions}
     if unknown:
         raise SystemExit(f"{folder}: {len(unknown)} answers belong to no question of {settings['dataset']}")
-    result = {"run": settings, "status": status, **report(questions, predictions)}
-    write_json(os.path.join(folder, "report.json"), result)
+    result = {"run": settings, "status": status, "answer_rule": resolve_rule(answer_rule),
+              **report(questions, reread(predictions, questions, answer_rule))}
+    if answer_rule == "study":                          # only the reading by the study's rule is the report of the run; others are only shown
+        write_json(os.path.join(folder, "report.json"), result)
     return result
 
 
 def evaluate_main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m src.main evaluate", description="Accuracy with its 95% interval and the checks of "
                                  "each run; writes report.json into the run folder.")
-    ap.add_argument("runs", nargs="+", help="run folders, e.g. results/llm_only/medqa/validation/llama-3.1-8b-instruct")
+    ap.add_argument("runs", nargs="+", help="run folders, e.g. results/baseline_rag/medqa/validation/llama-3.1-8b-instruct__bm25-k5")
     ap.add_argument("--data", default="data")
     ap.add_argument("--allow-incomplete", action="store_true", help="also report a run that is not finished (a format check)")
+    ap.add_argument("--answer-rule", default="study", choices=["study", "recorded", *sorted(llm_only.ANSWER_RULES)],
+                    help="study (default): the study's one rule, applied to every run (written to report.json); recorded: the letters the "
+                         "run saved; another name: read every saved reply with that rule (shown only, nothing is written)")
     a = ap.parse_args(argv)
     log = get_logger("evaluate")
     for folder in a.runs:
-        r = evaluate_folder(folder, a.data, a.allow_incomplete)
+        r = evaluate_folder(folder, a.data, a.allow_incomplete, a.answer_rule)
         lo, hi = r["accuracy_95ci_wilson"]
-        log.info(f"{folder}: accuracy {100 * r['accuracy']:.1f}% [{100 * lo:.1f}, {100 * hi:.1f}] of {r['questions']}; "
+        rule = r["answer_rule"]
+        log.info(f"{folder} (answer rule {rule}): accuracy {100 * r['accuracy']:.1f}% [{100 * lo:.1f}, {100 * hi:.1f}] of {r['questions']}; "
                  f"readable {r['readable_answers']}/{r['answered']}; "
                  f"refusals {r['refusals']}, cut off {r['truncated']}; always the most frequent letter {100 * r['majority_letter_accuracy']:.1f}%; "
                  f"letters {r['letters_chosen']} (true {r['letters_true']}); "
@@ -93,7 +121,7 @@ def evaluate_main(argv=None):
     return 0
 
 
-def compare_pairs(pairs, data="data"):
+def compare_pairs(pairs, data="data", answer_rule="study"):
     """Each pair (A, B) of complete runs on the same, unchanged questions: accuracy of each, the difference A minus B, the questions only one got
     right, McNemar's exact p and Holm's p over all the pairs given."""
     rows = []
@@ -106,7 +134,8 @@ def compare_pairs(pairs, data="data"):
         questions = load_questions(data, sa["dataset"], sa["split"])
         if text_sha256(question_file(data, sa["dataset"], sa["split"])) != sa["questions_sha256"]:
             raise SystemExit(f"{a_folder} and {b_folder}: the question file changed after the runs")
-        ra, rb = correct_by_id(questions, pa), correct_by_id(questions, pb)
+        ra = correct_by_id(questions, reread(pa, questions, answer_rule))
+        rb = correct_by_id(questions, reread(pb, questions, answer_rule))
         only_a = sum(1 for i in ra if ra[i] and not rb[i])
         only_b = sum(1 for i in ra if rb[i] and not ra[i])
         n = len(questions)
@@ -126,10 +155,13 @@ def compare_main(argv=None):
     ap.add_argument("--pair", nargs=2, action="append", required=True, metavar=("RUN_A", "RUN_B"))
     ap.add_argument("--out", required=True, help="the JSON file to write, e.g. results/comparisons/llm_only_vs_rag_medqa.json")
     ap.add_argument("--data", default="data")
+    ap.add_argument("--answer-rule", default="study", choices=["study", "recorded", *sorted(llm_only.ANSWER_RULES)],
+                    help="study (default): the study's one rule for both runs; recorded: the letters the runs saved; another name: that rule")
     a = ap.parse_args(argv)
     log = get_logger("compare")
-    rows = compare_pairs(a.pair, a.data)
-    write_json(a.out, {"method": "McNemar's exact test over questions; Holm over the pairs of this file", "pairs": rows})
+    rows = compare_pairs(a.pair, a.data, a.answer_rule)
+    write_json(a.out, {"method": "McNemar's exact test over questions; Holm over the pairs of this file", "answer_rule": resolve_rule(a.answer_rule),
+                       "pairs": rows})
     for r in rows:
         log.info(f"{r['a']} minus {r['b']} ({r['dataset']}): {100 * r['difference']:+.1f} points; only A right {r['only_a_right']}, "
                  f"only B right {r['only_b_right']}; p {r['p_mcnemar']:.4f}, Holm {r['p_holm']:.4f}")

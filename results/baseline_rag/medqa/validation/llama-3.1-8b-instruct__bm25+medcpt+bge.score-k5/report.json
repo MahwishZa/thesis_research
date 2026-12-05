@@ -35,6 +35,7 @@
     }
   },
   "status": "complete",
+  "answer_rule": "standard",
   "questions": 1272,
   "answered": 1272,
   "correct": 817,

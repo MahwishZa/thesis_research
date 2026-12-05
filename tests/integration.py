@@ -70,6 +70,15 @@ class TestLockAndRecordTests(unittest.TestCase):
             logging.disable(logging.INFO)
         return logs.output[0].split("config_sha256 ")[1].split()[0], logs.output
 
+    def test_a_limit_is_for_the_validation_split_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_questions(d, "medqa", QUESTIONS, "validation")
+            write_questions(d, "medqa", QUESTIONS, "test")
+            with self.assertRaises(SystemExit):
+                self.command(d, "--split", "test", "--limit", "3", "--dry-run")
+            self.command(d, "--limit", "3", "--allow-paid")
+            self.assertEqual(len(read_jsonl(os.path.join(d, "results", "llm_only", "medqa", "validation", "llama-3.1-8b-instruct", "predictions.jsonl"))), 3)
+
     def test_the_test_split_runs_only_a_frozen_configuration_and_only_once_and_every_run_is_recorded(self):
         with tempfile.TemporaryDirectory() as d:
             write_questions(d, "medqa", QUESTIONS, "validation")
@@ -790,6 +799,60 @@ class BaselineRagCommandTests(unittest.TestCase):
                          [("baseline_rag", "complete")])
         self.command("--k", "3", "--allow-paid")                                                # another k: another folder, not a clash
         self.assertEqual(len(os.listdir(os.path.dirname(folder))), 2)
+
+    def test_every_system_reads_with_the_one_study_rule_which_is_recorded_changeable_and_applied_again_by_evaluate(self):
+        class Doubled(FakeClient):
+            def ask(self, text):
+                return {**FakeClient.ask(self, text), "text": "Reasoning.\nFinal answer: Answer: A"}
+        results = os.path.join(self.d, "results")
+        def rag(*extra):
+            with mock.patch.object(baseline_rag, "Client", Doubled), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
+                baseline_rag.baseline_rag_main(["--model", "llama-3.1-8b-instruct", "--method", "bm25", "--k", "2", "--allow-paid", "--data", self.d,
+                                                "--results", results, "--env-file", "no-such-file", *extra])
+        rag()
+        folder = os.path.join(results, "baseline_rag", "medqa", "validation", "llama-3.1-8b-instruct__bm25-k2")
+        with open(os.path.join(folder, "run.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["answer_rule_at_run"], llm_only.STUDY_RULE)
+        self.assertEqual(llm_only.STUDY_RULE, "standard")
+        self.assertTrue(all(p["valid"] and p["pred"] == "A" for p in read_jsonl(os.path.join(folder, "predictions.jsonl"))))
+        with mock.patch.object(llm_only, "Client", Doubled), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):    # closed-book: the same rule
+            llm_only.llm_only_main(["--model", "llama-3.1-8b-instruct", "--allow-paid", "--data", self.d, "--results", results, "--env-file", "no-such-file"])
+        closed = os.path.join(results, "llm_only", "medqa", "validation", "llama-3.1-8b-instruct")
+        self.assertTrue(all(p["valid"] for p in read_jsonl(os.path.join(closed, "predictions.jsonl"))))
+        for run in (folder, closed):
+            self.assertEqual(evaluate.evaluate_folder(run, self.d)["accuracy"], 1.0)                    # the study rule (written)
+        before = open(folder + os.sep + "report.json", "rb").read()
+        def strict(text, letters):                                                                       # another rule that reads nothing
+            return None
+        with mock.patch.dict(llm_only.ANSWER_RULES, {"strict": strict}):
+            shown = evaluate.evaluate_folder(folder, self.d, answer_rule="strict")
+            [row] = evaluate.compare_pairs([(folder, closed)], self.d, answer_rule="strict")                 # both sides read with that rule
+        self.assertEqual((shown["accuracy"], shown["readable_answers"], shown["answer_rule"]), (0.0, 0, "strict"))
+        self.assertEqual(open(folder + os.sep + "report.json", "rb").read(), before)                    # only the study's reading is written
+        self.assertEqual((row["accuracy_a"], row["accuracy_b"]), (0.0, 0.0))
+        [row] = evaluate.compare_pairs([(folder, closed)], self.d)                                       # the study's rule by default
+        self.assertEqual((row["accuracy_a"], row["accuracy_b"]), (1.0, 1.0))
+        with mock.patch.dict(llm_only.ANSWER_RULES, {"strict": strict}), mock.patch.object(llm_only, "STUDY_RULE", "strict"):   # change the rule in one place
+            self.assertEqual(evaluate.evaluate_folder(folder, self.d, answer_rule="study")["answer_rule"], "strict")
+            self.assertEqual(evaluate.evaluate_folder(folder, self.d, answer_rule="study")["accuracy"], 0.0)
+        self.assertEqual(evaluate.evaluate_folder(folder, self.d)["accuracy"], 1.0)                      # and back; the saved replies never changed
+        rag("--limit", "1")                                                                              # a finished run is not asked again
+
+    def test_a_limit_asks_only_the_first_questions_and_the_same_command_without_it_finishes_the_run_at_no_repeat_cost(self):
+        folder = os.path.join(self.d, "results", "baseline_rag", "medqa", "validation", "llama-3.1-8b-instruct__bm25-k2")
+        self.command("--k", "2", "--allow-paid", "--limit", "2")
+        with open(os.path.join(folder, "run.json"), encoding="utf-8") as f:
+            info = json.load(f)
+        self.assertEqual((info["status"], info["answered"], len(self.sent)), ("stopped", 2, 2))
+        self.assertEqual([r["id"] for r in read_jsonl(os.path.join(folder, "predictions.jsonl"))], [q["id"] for q in QUESTIONS[:2]])
+        self.command("--k", "2", "--allow-paid", "--limit", "1")                              # already more than 1 answered: nothing asked
+        self.assertEqual(len(self.sent), 2)
+        self.command("--k", "2", "--allow-paid")                                              # the rest only
+        with open(os.path.join(folder, "run.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["status"], "complete")
+        self.assertEqual((len(self.sent), len(read_jsonl(os.path.join(folder, "predictions.jsonl")))), (len(QUESTIONS), len(QUESTIONS)))
+        with self.assertRaises(SystemExit):
+            self.command("--k", "2", "--allow-paid", "--limit", "0")
 
     def test_the_search_results_must_be_complete_current_and_deep_enough(self):
         with self.assertRaises(SystemExit):

@@ -85,14 +85,15 @@ def baseline_rag_main(argv=None):
     ap.add_argument("--k", type=int, default=5, help="passages per question (default 5)")
     ap.add_argument("--dataset", default="medqa", choices=sorted(DATASETS))
     ap.add_argument("--workers", type=int, default=1, help="questions asked at the same time (default 1)")
+    ap.add_argument("--limit", type=int, help="ask no more than this many questions in all (a short, cheap check of the settings; the same command without it finishes the run)")
     ap.add_argument("--allow-paid", action="store_true", help="allow the calls, which cost credit")
     ap.add_argument("--dry-run", action="store_true", help="print the settings, the size of the prompts and the first two prompts; no call, no key")
     ap.add_argument("--data", default="data")
     ap.add_argument("--results", default="results")
     ap.add_argument("--env-file", default=".env")
     a = ap.parse_args(argv)
-    if a.k < 1:
-        raise SystemExit("--k must be at least 1")
+    if a.k < 1 or (a.limit is not None and a.limit < 1):
+        raise SystemExit("--k and --limit must be at least 1")
     log, split = get_logger("baseline-rag"), "validation"
     questions = load_questions(a.data, a.dataset, split)
     hits, retrieval = load_hits(a.data, a.method, split, a.k)
@@ -120,5 +121,5 @@ def baseline_rag_main(argv=None):
         log.warning(f"{a.env_file}: lines {unusable} are not NAME=value and were skipped")
     client = Client(a.model, log)
     run(questions, client.ask, out_dir, settings, workers=a.workers, log=log, registry=os.path.join(a.results, "experiments.jsonl"),
-        make_prompt=make_prompt, extra=lambda q: {"context_ids": hits[q["id"]]})
+        make_prompt=make_prompt, extra=lambda q: {"context_ids": hits[q["id"]]}, limit=a.limit)
     return 0
