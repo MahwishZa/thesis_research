@@ -51,6 +51,22 @@ class WorkspaceTests(unittest.TestCase):
                          sorted(f"tests/{m}.py" for m in ("__init__", "unit", "integration", "system", "acceptance")))
         self.assertEqual(set(tests.FILES), {"unit", "integration", "system", "acceptance"})
 
+    def test_the_frozen_test_runs_compare_systems_fairly_one_question_file_one_decoding_per_model_and_no_repeated_fingerprint(self):
+        runs = json.loads((ROOT / "results" / "final_protocol.json").read_text(encoding="utf-8"))["runs"]
+        self.assertEqual({(r["dataset"], r["split"]) for r in runs}, {("medqa", "test")})
+        self.assertEqual(len({r["questions_sha256"] for r in runs}), 1)                    # every system answers the same questions
+        self.assertEqual(len({r["config_sha256"] for r in runs}), len(runs))               # no fingerprint is listed twice
+        by_model = {}
+        for r in runs:
+            by_model.setdefault(r["model"], []).append(r)
+        for model, entries in by_model.items():
+            with self.subTest(model=model):
+                self.assertEqual(len({json.dumps(e["model_settings"], sort_keys=True) for e in entries}), 1)    # one decoding setting per model
+                self.assertEqual(sorted(e["system"] for e in entries), ["baseline_rag", "llm_only"])               # each model in both systems
+        shared = {(r["model_settings"]["temperature"], r["model_settings"]["seed"], r["model_settings"]["max_tokens"]) for r in runs}
+        self.assertEqual(shared, {(0.0, 0, 1024)})                                          # the same temperature, seed and output limit for all
+        self.assertEqual({json.dumps(r["retrieval"], sort_keys=True) for r in runs if r["system"] == "baseline_rag"}, {'{"k": 5, "method": "bge"}'})
+
     def test_the_readme_holds_only_the_overview_and_the_objectives(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"^#{2,3} (.+)$", readme, re.M), ["Overview", "Objectives"])

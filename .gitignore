@@ -17,3 +17,5 @@ __pycache__/
 /data/processed/retrieval/
 *.zip
 *.log
+# checkpoints of interrupted jobs (a finished job deletes its checkpoint)
+*.partial.jsonl

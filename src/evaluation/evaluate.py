@@ -91,7 +91,10 @@ def evaluate_folder(folder, data="data", allow_incomplete=False, answer_rule="st
     unknown = set(predictions) - {q["id"] for q in questions}
     if unknown:
         raise SystemExit(f"{folder}: {len(unknown)} answers belong to no question of {settings['dataset']}")
-    result = {"run": settings, "status": status, "answer_rule": resolve_rule(answer_rule),
+    partial = status != "complete"                      # a stopped run (a --limit check) is scored on its own answers, never on all questions
+    if partial:
+        questions = [q for q in questions if q["id"] in predictions]
+    result = {"run": settings, "status": status, "partial_run": partial, "answer_rule": resolve_rule(answer_rule),
               **report(questions, reread(predictions, questions, answer_rule))}
     if answer_rule == "study":                          # only the reading by the study's rule is the report of the run; others are only shown
         write_json(os.path.join(folder, "report.json"), result)
@@ -113,7 +116,8 @@ def evaluate_main(argv=None):
         r = evaluate_folder(folder, a.data, a.allow_incomplete, a.answer_rule)
         lo, hi = r["accuracy_95ci_wilson"]
         rule = r["answer_rule"]
-        log.info(f"{folder} (answer rule {rule}): accuracy {100 * r['accuracy']:.1f}% [{100 * lo:.1f}, {100 * hi:.1f}] of {r['questions']}; "
+        note = " PARTIAL RUN: a check of the pipeline, not a result;" if r["partial_run"] else ""
+        log.info(f"{folder} (answer rule {rule}):{note} accuracy {100 * r['accuracy']:.1f}% [{100 * lo:.1f}, {100 * hi:.1f}] of {r['questions']}; "
                  f"readable {r['readable_answers']}/{r['answered']}; "
                  f"refusals {r['refusals']}, cut off {r['truncated']}; always the most frequent letter {100 * r['majority_letter_accuracy']:.1f}%; "
                  f"letters {r['letters_chosen']} (true {r['letters_true']}); "
@@ -121,17 +125,21 @@ def evaluate_main(argv=None):
     return 0
 
 
-def compare_pairs(pairs, data="data", answer_rule="study"):
+def compare_pairs(pairs, data="data", answer_rule="study", allow_incomplete=False):
     """Each pair (A, B) of complete runs on the same, unchanged questions: accuracy of each, the difference A minus B, the questions only one got
-    right, McNemar's exact p and Holm's p over all the pairs given."""
+    right, McNemar's exact p and Holm's p over all the pairs given. With allow_incomplete (a check of the pipeline on a few questions) stopped
+    runs are accepted and compared on the questions both answered; such rows say "partial": true."""
     rows = []
     for a_folder, b_folder in pairs:
         (sa, ta, pa), (sb, tb, pb) = load_run(a_folder), load_run(b_folder)
         if (sa["dataset"], sa["split"], sa["questions_sha256"]) != (sb["dataset"], sb["split"], sb["questions_sha256"]):
             raise SystemExit(f"{a_folder} and {b_folder} are not on the same questions")
-        if ta != "complete" or tb != "complete":
+        partial = ta != "complete" or tb != "complete"
+        if partial and not allow_incomplete:
             raise SystemExit(f"{a_folder} or {b_folder} is not complete")
         questions = load_questions(data, sa["dataset"], sa["split"])
+        if partial:
+            questions = [q for q in questions if q["id"] in pa and q["id"] in pb]
         if text_sha256(question_file(data, sa["dataset"], sa["split"])) != sa["questions_sha256"]:
             raise SystemExit(f"{a_folder} and {b_folder}: the question file changed after the runs")
         ra = correct_by_id(questions, reread(pa, questions, answer_rule))
@@ -139,8 +147,10 @@ def compare_pairs(pairs, data="data", answer_rule="study"):
         only_a = sum(1 for i in ra if ra[i] and not rb[i])
         only_b = sum(1 for i in ra if rb[i] and not ra[i])
         n = len(questions)
+        if not n:
+            raise SystemExit(f"{a_folder} and {b_folder} have no answered question in common")
         rows.append({"a": a_folder.replace("\\", "/"), "b": b_folder.replace("\\", "/"), "dataset": sa["dataset"], "split": sa["split"],
-                     "questions": n,
+                     "questions": n, "partial": partial,
                      "accuracy_a": round(sum(ra.values()) / n, 4), "accuracy_b": round(sum(rb.values()) / n, 4),
                      "difference": round((sum(ra.values()) - sum(rb.values())) / n, 4), "only_a_right": only_a,
                      "only_b_right": only_b, "p_mcnemar": round(mcnemar_exact(only_a, only_b), 6)})
@@ -155,11 +165,12 @@ def compare_main(argv=None):
     ap.add_argument("--pair", nargs=2, action="append", required=True, metavar=("RUN_A", "RUN_B"))
     ap.add_argument("--out", required=True, help="the JSON file to write, e.g. results/comparisons/llm_only_vs_rag_medqa.json")
     ap.add_argument("--data", default="data")
+    ap.add_argument("--allow-incomplete", action="store_true", help="also compare stopped runs, on the questions both answered (a check of the pipeline)")
     ap.add_argument("--answer-rule", default="study", choices=["study", "recorded", *sorted(llm_only.ANSWER_RULES)],
                     help="study (default): the study's one rule for both runs; recorded: the letters the runs saved; another name: that rule")
     a = ap.parse_args(argv)
     log = get_logger("compare")
-    rows = compare_pairs(a.pair, a.data, a.answer_rule)
+    rows = compare_pairs(a.pair, a.data, a.answer_rule, a.allow_incomplete)
     write_json(a.out, {"method": "McNemar's exact test over questions; Holm over the pairs of this file", "answer_rule": resolve_rule(a.answer_rule),
                        "pairs": rows})
     for r in rows:

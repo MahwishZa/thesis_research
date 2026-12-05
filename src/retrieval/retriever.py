@@ -33,7 +33,7 @@ from collections import Counter
 from src.data.preprocessing import load_questions
 from src.models.embeddings import DenseEncoder, MedCPT
 from src.retrieval.indexer import check_arrays, tokenize
-from src.utils import file_sha256, get_logger, read_jsonl, repair_jsonl, write_json, write_jsonl
+from src.utils import file_sha256, get_logger, read_jsonl, resume_checkpoint, write_json, write_jsonl
 
 QUERY_ENCODERS = {"medcpt": lambda: MedCPT("query"), "bge": lambda: DenseEncoder("bge", "query")}
 SPLITS = ("validation", "train", "test")
@@ -219,23 +219,11 @@ def index_report(data):
 
 
 def resume_search(path, key, ids, log):
-    """The BM25 hits [(row, score)] already saved in the checkpoint file `path` for the first questions `ids`, so an interrupted search
-    goes on where it stopped. The first line names the search (`key`: method, split, k, question file, index files, limit); a checkpoint of
-    another search, or whose questions are not the first ones, is started again. A half-written last line is cut. Creates the file."""
-    repair_jsonl(path)
-    done = []
-    if os.path.isfile(path):
-        lines = read_jsonl(path)
-        if lines and lines[0].get("key") == key:
-            rows = lines[1:]
-            if [r["id"] for r in rows] == ids[:len(rows)]:
-                done = [[(int(row), float(score)) for row, score in r["hits"]] for r in rows]
-                if done:
-                    log.info(f"bm25: {len(done)} of {len(ids)} questions were already searched; going on from there")
-    if not done:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps({"key": key}) + "\n")
+    """The BM25 hits [(row, score)] already saved in the checkpoint file `path` for the first questions `ids` (see utils.resume_checkpoint);
+    `key` names the search: method, split, k, question file, index files, limit."""
+    done = [[(int(row), float(score)) for row, score in r["hits"]] for r in resume_checkpoint(path, key, ids)]
+    if done:
+        log.info(f"bm25: {len(done)} of {len(ids)} questions were already searched; going on from there")
     return done
 
 

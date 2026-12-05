@@ -36,7 +36,7 @@
  },
  "decision_rule": "a more complex component is kept only if it is significantly better on validation (Holm-corrected within its step); ties keep the simpler one",
  "minimum_detectable_effect": "about 3 percentage points on 1,272 paired validation questions (80% power, two-sided alpha 0.05, assuming 15% discordant pairs; to be measured)",
- "test_analysis": "per model: baseline_rag against llm_only (McNemar), Holm over the models; every pre-registered comparison reported",
+ "test_analysis": "per model: baseline_rag against llm_only (McNemar, same 1,273 test questions, same answer rule, same decoding), Holm over the models; proposed_rag is compared on the same questions with the same models and decoding once it exists; every pre-registered comparison reported",
  "randomness": "greedy decoding, seed 0, pinned host; exact search; fixed seeds for any sampling; stopped runs resume, completed runs are never repeated",
  "leakage_checks": [
   "train or validation copies of test questions (0, prepare-medqa)",
@@ -53,6 +53,8 @@
   "2026-12-04, researcher: the second dense retriever is BGE-large-en-v1.5 only (E5-large-v2 dropped); BM25 hybrids added; the retrieval comparison is a fixed grid of 10 systems (MedCPT, BGE; MedCPT+BGE, BM25+MedCPT, BM25+BGE, each rank and score; BM25+MedCPT+BGE rank and score) run with Llama-3.1-8B on validation; the sequential 'only if' steps R2 to R4 above are replaced by this grid",
   "2026-12-04, researcher: the closed-book Llama-3.1-8B validation run was removed from the repository and its history; the rule 'MedCPT is sufficient if it beats llm_only on validation' therefore has no file behind it (a rerun costs about 0.03 dollars)",
   "2026-12-04, researcher: the planned measurement of provider nondeterminism on 50 validation questions was dropped as irrelevant",
-  "2026-12-05, researcher: one answer rule for the whole study (STUDY_RULE in src/pipelines/llm_only.py), applied to every experiment; the rule was widened after the closed-book test runs (the letter after the last 'Answer:' anywhere in the reply is read when no line-start label or 'answer is' phrase is found), so the thesis must say so; no reply was asked again; the answer rule is the only rule made adaptable (saved replies can be read again with evaluate and compare)"
- ]
+  "2026-12-05, researcher: one answer rule for the whole study (STUDY_RULE in src/pipelines/llm_only.py), applied to every experiment; the rule was widened after the closed-book test runs (the letter after the last 'Answer:' anywhere in the reply is read when no line-start label or 'answer is' phrase is found), so the thesis must say so; no reply was asked again; the answer rule is the only rule made adaptable (saved replies can be read again with evaluate and compare)",
+  "2026-12-05, researcher: a validation check of 15 to 20 questions before the final test run is added; partial (stopped) runs are scored on their own answers and compared on the questions both answered, always marked as checks"
+ ],
+ "validation_check": "before a final test run: 15 to 20 questions (the first N of the validation file, the same N for the closed-book and the RAG runs, the same questions for every model) written to a scratch folder outside results/ (--results), scored with evaluate --allow-incomplete (a partial run is scored on its own answers and marked PARTIAL) and compared with compare --allow-incomplete (on the questions both answered); a check of the pipeline, never a result; the scratch folder is deleted afterwards"
 }
