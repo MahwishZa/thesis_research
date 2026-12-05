@@ -1,0 +1,63 @@
+"""Acceptance tests: the research requirement that the data are the base paper's MedQA (RAG², Sohn et al., NAACL 2025, Table 1).
+The processed train, validation and test splits have the paper's sizes and the fingerprints their report records; the report names
+the pinned dataset commit and raw files; every question is well formed with four options; ids are unique; no test question is
+copied into train or validation. The textbook corpus report (once committed) names the pinned raw file and the paper's chunking."""
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from src.data.preprocessing import MEDQA_REVISION, MEDQA_SHA256, PAPER_SPLITS, question_file  # noqa: E402
+from src.retrieval.corpus import CHUNK_WORDS, OVERLAP, TEXTBOOKS_SHA256  # noqa: E402
+from src.utils import file_sha256, read_jsonl  # noqa: E402
+
+DATA = ROOT / "data"
+
+
+class MedqaDataTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.report = json.loads((DATA / "processed" / "medqa" / "report.json").read_text(encoding="utf-8"))
+        cls.splits = {split: read_jsonl(question_file(str(DATA), "medqa", split)) for split in PAPER_SPLITS}
+
+    def test_the_splits_have_the_papers_sizes_and_the_fingerprints_of_their_report(self):
+        for split, size in PAPER_SPLITS.items():
+            with self.subTest(split=split):
+                facts = self.report["splits"][split]
+                self.assertEqual((len(self.splits[split]), facts["written"], facts["paper_size"]), (size, size, size))
+                self.assertEqual(DATA / facts["file"], Path(question_file(str(DATA), "medqa", split)))
+                self.assertEqual(file_sha256(DATA / facts["file"]), facts["sha256"])
+        self.assertEqual(self.report["splits"]["test"]["removed"], {})
+
+    def test_the_report_names_the_pinned_dataset_commit_and_raw_files(self):
+        source = self.report["source"]
+        self.assertEqual((source["repo"], source["config"], source["revision"]), ("awinml/medqa", "questions", MEDQA_REVISION))
+        self.assertEqual({split: f["sha256"] for split, f in source["raw_files"].items()}, MEDQA_SHA256)
+
+    def test_every_question_is_well_formed_and_every_id_is_used_once(self):
+        ids = [q["id"] for questions in self.splits.values() for q in questions]
+        self.assertEqual(len(ids), len(set(ids)))
+        for split, questions in self.splits.items():
+            for q in questions:
+                self.assertEqual((q["dataset"], q["split"], list(q["options"])), ("medqa", split, ["A", "B", "C", "D"]), q["id"])
+                self.assertIn(q["answer"], q["options"], q["id"])
+                self.assertTrue(q["question"] and all(q["options"].values()), q["id"])
+
+    def test_no_test_question_is_copied_into_train_or_validation(self):
+        key = lambda q: (q["question"].casefold(), tuple(v.casefold() for v in q["options"].values()))      # noqa: E731
+        test = {key(q) for q in self.splits["test"]}
+        for split in ("train", "validation"):
+            self.assertFalse(test & {key(q) for q in self.splits[split]}, split)
+
+
+class CorpusReportTests(unittest.TestCase):
+    def test_the_textbook_corpus_comes_from_the_pinned_raw_file_with_the_papers_chunking(self):
+        path = DATA / "processed" / "corpus" / "report.json"
+        if not path.exists():
+            self.skipTest("data/processed/corpus/report.json is not committed yet")
+        report = json.loads(path.read_text(encoding="utf-8"))["textbooks"]
+        self.assertEqual({k: f["sha256"] for k, f in report["source"]["raw_files"].items()}, TEXTBOOKS_SHA256)
+        self.assertEqual((report["source"]["revision"], report["chunk_words"], report["overlap_words"]), (MEDQA_REVISION, CHUNK_WORDS, OVERLAP))
+        self.assertEqual((report["books"], report["empty_books"], report["ids_unique"]), (18, [], True))
