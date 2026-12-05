@@ -1,0 +1,177 @@
+"""The answering models and their client (OpenRouter's chat API; plain Python, no package needed).
+
+The models of this study (agreed by the researcher, 2026-12-03; the third model is GPT-4o-mini since 2026-12-04, "Use gpt-4o-mini instead"):
+  llama-3.1-8b-instruct          Meta; the cheap reader used to choose the retrieval method; closest to the paper's Llama-3-8B
+  mistral-small-3.2-24b-instruct Mistral AI; the Mistral representative
+  gpt-4o-mini-2024-07-18         OpenAI; the small model of the GPT-4o family, a cheaper stand-in for the base paper's GPT-4o backbone
+                                 (GPT-4o itself costs about $7 per closed-book test run, more than the budget; a reported deviation;
+                                 the dated snapshot is pinned so that the model cannot change under the study)
+All three run in the same setting: temperature 0, seed 0, at most 1,024 output tokens (the researcher: "the GPT-4o model must run in
+the same setting as the other two LLMs"; then "Use gpt-4o-mini instead")
+Each model is pinned to one host endpoint ("route", with no fallback), so that every answer of a run comes from the same host
+and precision. The researcher chose fp8 hosts with seed support for the two open models (2026-12-04: "Yes, fp8 for all three"),
+from her `python -m src.main models --endpoints` listing of 2026-12-04. GPT-4o-mini is pinned to OpenAI's own endpoint (tag "openai",
+seed supported ✔ the same listing; no fallback).
+
+The base paper (RAG², Sohn et al., NAACL 2025, Table 2) uses Llama-3-8B-Instruct, Meerkat-7B and GPT-4o as backbones. OpenRouter
+no longer lists Llama-3-8B-Instruct (checked 2026-12-03), so the hosted open model here is Llama-3.1-8B-Instruct, the same
+family and size in a newer version (not in the paper: a reported deviation). The paper's own Llama-3-8B-Instruct is run separately
+on MedQA once its host is decided. Decoding is greedy (temperature 0), as in the paper (Appendix A.3). Every call costs credit,
+so a run needs --allow-paid. `python -m src.main models` prints the price and availability before anything is spent."""
+import argparse
+import http.client
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+
+from src.utils import get_logger
+
+CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+MODELS_URL = "https://openrouter.ai/api/v1/models"
+MODELS = {
+    # Pinned endpoints and their prices per million tokens in / out (her listing, 2026-12-04); the host is also recorded per answer.
+    "llama-3.1-8b-instruct": {"id": "meta-llama/llama-3.1-8b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 1024,
+                              "route": ["deepinfra/fp8"]},                                # $0.02 / $0.04
+    "mistral-small-3.2-24b-instruct": {"id": "mistralai/mistral-small-3.2-24b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 1024,
+                                       "route": ["deepinfra/fp8/flex"]},                  # $0.06 / $0.16
+    "gpt-4o-mini-2024-07-18": {"id": "openai/gpt-4o-mini-2024-07-18", "temperature": 0.0, "seed": 0, "max_tokens": 1024,
+                          "route": ["openai"]},                                           # $0.15 / $0.60 (her listing, 2026-12-04)
+}
+KEY_NAME = "OPENROUTER_API_KEY"
+RETRY_CODES = {408, 409, 429, 500, 502, 503, 504, 529}
+MODERATION = re.compile(r"moderation|flagged", re.I)
+
+
+class ApiError(RuntimeError):
+    """An error that retrying did not fix (wrong key, no credit, unknown model ...): the run stops and can be resumed."""
+
+
+class Refused(RuntimeError):
+    """The host's content moderation refused this one question: it is saved as an invalid answer and the run goes on."""
+
+
+def api_key():
+    key = os.environ.get(KEY_NAME, "").strip()
+    if not key:
+        raise SystemExit(f"no API key: put the line {KEY_NAME}=<your key> in the .env file next to README.md")
+    return key
+
+
+def chat_request(cfg, text):
+    """The request body: one user message (the paper's prompt has no system message), greedy decoding."""
+    body = {"model": cfg["id"], "messages": [{"role": "user", "content": text}], "max_tokens": cfg["max_tokens"],
+            "temperature": cfg["temperature"], "seed": cfg["seed"]}
+    if cfg.get("route"):
+        body["provider"] = {"order": cfg["route"], "allow_fallbacks": False}       # only the pinned host may answer
+    return body
+
+
+def chat_reply(r):
+    """The text, finish reason, host and token counts of an answer."""
+    if r.get("error") and not r.get("choices"):
+        detail = json.dumps(r["error"])[:500]
+        raise (Refused if MODERATION.search(detail) else ApiError)(f"error in the answer: {detail}")
+    choice = (r.get("choices") or [{}])[0]
+    msg = choice.get("message") or {}
+    usage = r.get("usage") or {}
+    return {"text": msg.get("content") or "", "finish_reason": "refusal" if msg.get("refusal") else choice.get("finish_reason"),
+            "served_by": f"{r.get('model')}@{r.get('provider')}", "tokens_in": usage.get("prompt_tokens"),
+            "tokens_out": usage.get("completion_tokens")}
+
+
+def post_json(url, head, body, retries=6, timeout=180, log=None):
+    """POST with retries for busy or failing servers (honouring Retry-After). A refusal by the host's content moderation raises
+    Refused; any other error raises ApiError at once."""
+    data = json.dumps(body).encode("utf-8")
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(url, data=data, headers=head, method="POST")
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "replace")[:500]
+            if e.code == 403 and MODERATION.search(detail):
+                raise Refused(f"refused by the host's content moderation (HTTP 403: {detail})") from None
+            if e.code not in RETRY_CODES or attempt == retries:
+                raise ApiError(f"HTTP {e.code}: {detail}") from None
+            wait = float(e.headers.get("Retry-After") or min(60, 2 ** (attempt + 1)))
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, ValueError) as e:     # ValueError: a reply that is not JSON
+            if attempt == retries:
+                raise ApiError(f"network error: {e}") from None
+            wait = min(60, 2 ** (attempt + 1))
+        if log:
+            log.warning(f"retry {attempt + 1}/{retries} in {wait:.0f} s")
+        time.sleep(wait)
+    raise ApiError("no answer after all retries")
+
+
+class Client:
+    def __init__(self, name, log=None):
+        self.cfg, self.key, self.log = MODELS[name], api_key(), log
+
+    def ask(self, text):
+        head = {"Content-Type": "application/json", "Authorization": f"Bearer {self.key}"}
+        return chat_reply(post_json(CHAT_URL, head, chat_request(self.cfg, text), log=self.log))
+
+
+def per_million(model, kind):
+    """The listed price of one token of `kind` ("prompt" or "completion") in dollars per million tokens, or None."""
+    value = ((model or {}).get("pricing") or {}).get(kind)
+    return None if value in (None, "") else round(float(value) * 1e6, 4)
+
+
+def model_rows(listing):
+    """One row per model of MODELS: found on OpenRouter or not, its price per million tokens (input, output) and context length."""
+    by_id = {m.get("id"): m for m in listing.get("data", [])}
+    return [{"model": name, "id": cfg["id"], "found": cfg["id"] in by_id, "usd_per_million_in": per_million(by_id.get(cfg["id"]), "prompt"),
+             "usd_per_million_out": per_million(by_id.get(cfg["id"]), "completion"), "context": (by_id.get(cfg["id"]) or {}).get("context_length")}
+            for name, cfg in MODELS.items()]
+
+
+def search_rows(listing, text):
+    """Every listed model whose id or name contains `text` (any case), sorted by id, with its price and context length."""
+    text = text.lower()
+    found = [m for m in listing.get("data", []) if text in str(m.get("id", "")).lower() or text in str(m.get("name", "")).lower()]
+    return [{"id": m["id"], "name": m.get("name"), "usd_per_million_in": per_million(m, "prompt"),
+             "usd_per_million_out": per_million(m, "completion"), "context": m.get("context_length")}
+            for m in sorted(found, key=lambda m: m["id"])]
+
+
+def endpoint_rows(reply):
+    """One row per host of a model from OpenRouter's endpoint listing: host, its exact endpoint tag (what a route pins), precision,
+    price per million tokens, context, and whether the host takes a seed."""
+    return [{"provider": e.get("provider_name"), "tag": e.get("tag"), "quantization": e.get("quantization"), "usd_per_million_in": per_million(e, "prompt"),
+             "usd_per_million_out": per_million(e, "completion"), "context": e.get("context_length"),
+             "seed": "seed" in (e.get("supported_parameters") or [])}
+            for e in ((reply.get("data") or {}).get("endpoints") or [])]
+
+
+def models_main(argv=None):
+    ap = argparse.ArgumentParser(prog="python -m src.main models", description="Price and availability of the answering models "
+                                 "on OpenRouter (a free, public listing: no key, no credit).")
+    ap.add_argument("--search", default=None, help="also list every model whose id or name contains this text, e.g. llama-3")
+    ap.add_argument("--endpoints", action="store_true", help="also list the hosts of each model: precision, price, seed support")
+    a = ap.parse_args(argv)
+    log = get_logger("models")
+    with urllib.request.urlopen(MODELS_URL, timeout=60) as r:
+        listing = json.loads(r.read().decode("utf-8"))
+    if a.search:
+        rows = search_rows(listing, a.search)
+        log.info(f"{len(rows)} models on OpenRouter match {a.search!r}:")
+        for row in rows:
+            log.info(f"  {row['id']:48s} $ per million tokens in {row['usd_per_million_in']}, out {row['usd_per_million_out']}; "
+                     f"context {row['context']}")
+    for row in model_rows(listing):
+        state = "available" if row["found"] else "NOT FOUND on OpenRouter"
+        log.info(f"{row['model']:30s} {row['id']:42s} {state}; $ per million tokens in {row['usd_per_million_in']}, "
+                 f"out {row['usd_per_million_out']}; context {row['context']}")
+        if a.endpoints and row["found"]:
+            with urllib.request.urlopen(f"{MODELS_URL}/{row['id']}/endpoints", timeout=60) as r:
+                for e in endpoint_rows(json.loads(r.read().decode("utf-8"))):
+                    log.info(f"    host {str(e['provider']):18s} tag {str(e['tag']):22s} precision {str(e['quantization']):8s} "
+                             f"$ in {e['usd_per_million_in']}, "
+                             f"out {e['usd_per_million_out']}; context {e['context']}; seed {'yes' if e['seed'] else 'no'}")
+    return 0

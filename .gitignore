@@ -1,0 +1,19 @@
+# Python leftovers, the virtual environment and the lint cache
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.venv/
+
+# API keys (also .env.txt and the like, which Windows editors create by mistake)
+.env
+.env.*
+
+# Raw downloads in data/raw/ (checked by their SHA-256; the processed question files are committed), the corpus chunks (rebuilt by
+# build-corpus and checked by data/processed/corpus/report.json), the index files (rebuilt by build-index and checked by
+# data/processed/index/report.json), zip files and logs
+/data/raw/
+/data/processed/corpus/*.jsonl
+/data/processed/index/*/
+/data/processed/retrieval/
+*.zip
+*.log

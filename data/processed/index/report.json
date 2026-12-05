@@ -1,0 +1,210 @@
+{
+  "medcpt": {
+    "encoder": {
+      "encoder": "medcpt",
+      "model": "ncbi/MedCPT-Article-Encoder",
+      "revision": null,
+      "precision": "float16",
+      "max_tokens": 512,
+      "dim": 768,
+      "vector": "[CLS] of the last layer; inner product",
+      "input": "[title, text]"
+    },
+    "sources": [
+      "textbooks",
+      "cpg",
+      "pubmed"
+    ],
+    "corpus": {
+      "textbooks": {
+        "file": "processed/corpus/textbooks.jsonl",
+        "sha256": "feb16ec47eeeafa5ed5780ef83914a9da4501e70d3e2d6bd9d0dc75ceed219db",
+        "chunks": 136072
+      },
+      "cpg": {
+        "file": "processed/corpus/cpg.jsonl",
+        "sha256": "7b413c9c0f107182c08f483a86a358c8ec01dd8331cac44c74fb8a76cd32b3d7",
+        "chunks": 605868
+      },
+      "pubmed": {
+        "file": "processed/corpus/pubmed.jsonl",
+        "sha256": "6be8a75fb1d33b4763204200d980cfb32947f50b41fa663fd056a7d7c48a461a",
+        "chunks": 637937
+      }
+    },
+    "rows": 1379877,
+    "dim": 768,
+    "dtype": "float16 (<f2)",
+    "row_ranges": {
+      "textbooks": [
+        0,
+        136072
+      ],
+      "cpg": [
+        136072,
+        741940
+      ],
+      "pubmed": [
+        741940,
+        1379877
+      ]
+    },
+    "device": "cuda",
+    "gpu": "NVIDIA GeForce RTX 2050",
+    "batch_size": 32,
+    "files": {
+      "embeddings.npy": {
+        "file": "processed/index/medcpt/embeddings.npy",
+        "sha256": "1d3f89670cd46bf076cb44ce8c2a471492c3ba0560860ebe032ea3f6d3d4dcde"
+      },
+      "ids.txt": {
+        "file": "processed/index/medcpt/ids.txt",
+        "sha256": "17708f89ce720c2b68b08834fc94340b1a1256d0989ea6539488cf53a4b1d3c1"
+      }
+    },
+    "last_session": {
+      "rows_encoded": 1379877,
+      "seconds": 6941.3,
+      "rows_per_second": 198.8
+    }
+  },
+  "bm25": {
+    "method": "bm25",
+    "k1": 1.2,
+    "b": 0.75,
+    "idf": "ln(1 + (N - df + 0.5) / (df + 0.5))",
+    "sources": [
+      "textbooks",
+      "cpg",
+      "pubmed"
+    ],
+    "corpus": {
+      "textbooks": {
+        "file": "processed/corpus/textbooks.jsonl",
+        "sha256": "feb16ec47eeeafa5ed5780ef83914a9da4501e70d3e2d6bd9d0dc75ceed219db",
+        "chunks": 136072
+      },
+      "cpg": {
+        "file": "processed/corpus/cpg.jsonl",
+        "sha256": "7b413c9c0f107182c08f483a86a358c8ec01dd8331cac44c74fb8a76cd32b3d7",
+        "chunks": 605868
+      },
+      "pubmed": {
+        "file": "processed/corpus/pubmed.jsonl",
+        "sha256": "6be8a75fb1d33b4763204200d980cfb32947f50b41fa663fd056a7d7c48a461a",
+        "chunks": 637937
+      }
+    },
+    "tokens": "lower-case \\w+ words, no stemming, stop words removed",
+    "stopwords": 127,
+    "rows": 1379877,
+    "row_ranges": {
+      "textbooks": [
+        0,
+        136072
+      ],
+      "cpg": [
+        136072,
+        741940
+      ],
+      "pubmed": [
+        741940,
+        1379877
+      ]
+    },
+    "terms": 698761,
+    "postings": 80760203,
+    "average_length": 76.16189413984,
+    "files": {
+      "docs.bin": {
+        "file": "processed/index/bm25/docs.bin",
+        "sha256": "b1c9216a22309aeb6a819fa1bab555916d3baca4407517666f52c49a670c0a9a"
+      },
+      "tfs.bin": {
+        "file": "processed/index/bm25/tfs.bin",
+        "sha256": "788c2f532a0d5e94517d8d72bcf60c7ec10615bc73f4a79aa186fce0522372b7"
+      },
+      "lengths.bin": {
+        "file": "processed/index/bm25/lengths.bin",
+        "sha256": "82d74b56ca16b042323d3be5d25a99da78630f6ababaf10d1cba016e734c44cf"
+      },
+      "vocab.json": {
+        "file": "processed/index/bm25/vocab.json",
+        "sha256": "e25ee77963a40dd1307edd63dea8ac3e7404f9dc91604296ae0e3650e1d16c1a"
+      },
+      "ids.txt": {
+        "file": "processed/index/bm25/ids.txt",
+        "sha256": "17708f89ce720c2b68b08834fc94340b1a1256d0989ea6539488cf53a4b1d3c1"
+      }
+    }
+  },
+  "bge": {
+    "encoder": {
+      "encoder": "bge",
+      "model": "BAAI/bge-large-en-v1.5",
+      "revision": "d4aa6901d3a41ba39fb536a557fa166f842b0e09",
+      "precision": "float16",
+      "max_tokens": 512,
+      "dim": 1024,
+      "vector": "cls pooling, length 1; inner product",
+      "input": "passage text"
+    },
+    "sources": [
+      "textbooks",
+      "cpg",
+      "pubmed"
+    ],
+    "corpus": {
+      "textbooks": {
+        "file": "processed/corpus/textbooks.jsonl",
+        "sha256": "feb16ec47eeeafa5ed5780ef83914a9da4501e70d3e2d6bd9d0dc75ceed219db",
+        "chunks": 136072
+      },
+      "cpg": {
+        "file": "processed/corpus/cpg.jsonl",
+        "sha256": "7b413c9c0f107182c08f483a86a358c8ec01dd8331cac44c74fb8a76cd32b3d7",
+        "chunks": 605868
+      },
+      "pubmed": {
+        "file": "processed/corpus/pubmed.jsonl",
+        "sha256": "6be8a75fb1d33b4763204200d980cfb32947f50b41fa663fd056a7d7c48a461a",
+        "chunks": 637937
+      }
+    },
+    "rows": 1379877,
+    "dim": 1024,
+    "dtype": "float16 (<f2)",
+    "row_ranges": {
+      "textbooks": [
+        0,
+        136072
+      ],
+      "cpg": [
+        136072,
+        741940
+      ],
+      "pubmed": [
+        741940,
+        1379877
+      ]
+    },
+    "device": "cuda",
+    "gpu": "NVIDIA GeForce RTX 2050",
+    "batch_size": 32,
+    "files": {
+      "embeddings.npy": {
+        "file": "processed/index/bge/embeddings.npy",
+        "sha256": "576b878ac8b9db8f1072a7aa721dcd1b5985cbbb44df015b2f45f5db03129660"
+      },
+      "ids.txt": {
+        "file": "processed/index/bge/ids.txt",
+        "sha256": "17708f89ce720c2b68b08834fc94340b1a1256d0989ea6539488cf53a4b1d3c1"
+      }
+    },
+    "last_session": {
+      "rows_encoded": 1379877,
+      "seconds": 23769.3,
+      "rows_per_second": 58.1
+    }
+  }
+}

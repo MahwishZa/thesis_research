@@ -1,0 +1,113 @@
+{
+  "source": {
+    "repo": "awinml/medqa",
+    "config": "questions",
+    "revision": "afdb980b627374a7f10a0a11ed68455596c52742",
+    "raw_files": {
+      "test": {
+        "path": "questions/test.jsonl",
+        "sha256": "c3b905ccfa66152dc25afbcb2c10e86c0bdb208824f0658fcdb2c040f60a2beb",
+        "bytes": 2075679
+      },
+      "validation": {
+        "path": "questions/validation.jsonl",
+        "sha256": "774bbd90103af43badbe8d5294e336443573fc37b918763920b8fc3b3df581d9",
+        "bytes": 2024697
+      },
+      "train": {
+        "path": "questions/train.jsonl",
+        "sha256": "3a65baf760f17c395058d6699315a7ce8aa767c50cb193fea87ceb94dd790324",
+        "bytes": 16211077
+      }
+    }
+  },
+  "paper": "RAG², Sohn et al., NAACL 2025, Table 1 and Section 4.1",
+  "transformations": [
+    "text: Unicode NFC (canonical composition only: no character changes its meaning; NFKC is not used because it would turn m² into m2)",
+    "text: zero-width characters and soft hyphens removed; other control characters replaced by a space",
+    "text: every run of whitespace (spaces, tabs, line breaks) replaced by one space; leading and trailing spaces removed",
+    "fields kept: question, options A-D, the answer letter (answer_idx), meta_info (step1 or step2&3), the row number in the raw file; dropped: the answer text (checked against the option it names, then redundant) and metamap_phrases (derived keywords)",
+    "unusable question (options not exactly A-D, an empty question or option, an answer letter that is not an option): removed from train and validation; in test it stops the command",
+    "exact duplicate (same question and options after cleaning, ignoring case): later copies removed from train and validation, flagged in test",
+    "train or validation question that duplicates a test question exactly: removed (it would leak the test question); same question with other options: flagged"
+  ],
+  "splits": {
+    "test": {
+      "raw_rows": 1273,
+      "paper_size": 1273,
+      "written": 1273,
+      "removed": {},
+      "flagged": {},
+      "changed_by_cleaning": {
+        "question": 215,
+        "options": 43
+      },
+      "answer_letters": {
+        "A": 353,
+        "B": 309,
+        "C": 346,
+        "D": 265
+      },
+      "meta_info": {
+        "step1": 679,
+        "step2&3": 594
+      },
+      "file": "processed/medqa/test.jsonl",
+      "sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2"
+    },
+    "validation": {
+      "raw_rows": 1272,
+      "paper_size": 1272,
+      "written": 1272,
+      "removed": {},
+      "flagged": {},
+      "changed_by_cleaning": {
+        "question": 185,
+        "options": 50
+      },
+      "answer_letters": {
+        "A": 330,
+        "B": 316,
+        "C": 352,
+        "D": 274
+      },
+      "meta_info": {
+        "step1": 701,
+        "step2&3": 571
+      },
+      "file": "processed/medqa/validation.jsonl",
+      "sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59"
+    },
+    "train": {
+      "raw_rows": 10178,
+      "paper_size": 10178,
+      "written": 10178,
+      "removed": {},
+      "flagged": {
+        "duplicate_options": {
+          "count": 2,
+          "first_ids": [
+            "medqa-train-01318",
+            "medqa-train-03960"
+          ]
+        }
+      },
+      "changed_by_cleaning": {
+        "question": 1559,
+        "options": 429
+      },
+      "answer_letters": {
+        "A": 2584,
+        "B": 2654,
+        "C": 2557,
+        "D": 2383
+      },
+      "meta_info": {
+        "step1": 5629,
+        "step2&3": 4549
+      },
+      "file": "processed/medqa/train.jsonl",
+      "sha256": "af4af324498f2851fba656928a74f37b90aa9decacc70fd239e0ce459e76b0e9"
+    }
+  }
+}
