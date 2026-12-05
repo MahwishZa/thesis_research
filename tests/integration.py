@@ -16,12 +16,13 @@ from unittest import mock
 from src import utils
 from src.data import preprocessing
 from src.evaluation import evaluate
-from src.pipelines import llm_only
+from src.pipelines import baseline_rag, llm_only
 from src.models.embeddings import article_input
 from collections import Counter
 
+from src import status
 from src.retrieval import corpus, indexer, retriever
-from src.utils import file_sha256, read_jsonl, text_sha256, write_json
+from src.utils import file_sha256, read_jsonl, text_sha256, write_json, write_text
 from tests.unit import PUBMED_XML, medqa_row, selfbiorag_archive
 
 QUESTIONS = [{"id": f"q{i}", "dataset": "medqa", "question": f"Q{i}", "options": {"A": "x", "B": "y"}, "answer": "A"} for i in range(6)]
@@ -538,6 +539,19 @@ class SearchCommandTests(unittest.TestCase):
                         self.assertAlmostEqual(a, b, places=9)
             self.assertEqual([r for r, _ in index.search("diabetes screening", 2)], [3, 4])      # identical chunks: the lower row first
 
+    def test_an_index_that_cannot_be_loaded_leaves_no_file_open(self):
+        self.bm25()
+        folder = os.path.join(self.d, "processed", "index", "bm25")
+        write_text(os.path.join(folder, "ids.txt"), "only-one-id\n")                   # fewer ids than rows: the load stops
+        opened = []
+        def recording_open(path, *args, **kwargs):
+            handle = open(path, *args, **kwargs)
+            opened.append(handle)
+            return handle
+        with mock.patch.object(retriever, "open", recording_open, create=True), self.assertRaises(SystemExit):
+            retriever.Bm25(folder)
+        self.assertTrue([h for h in opened if h.mode == "rb"] and all(h.closed for h in opened))
+
     def test_retrieve_writes_the_hits_and_what_they_are_made_from_and_never_searches_the_test_split(self):
         self.bm25()
         retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "3"])
@@ -649,3 +663,191 @@ class CheckLeakageTests(unittest.TestCase):
             f.write(json.dumps({"id": "pubmed-2-00000", "text": "Changed."}) + "\n")
         with self.assertRaises(SystemExit):                                              # the corpus differs from its report
             corpus.check_leakage_main(["--data", self.d])
+
+
+class BaselineRagCommandTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.d = self.dir.name
+        self.sent = []
+        write_corpus(self.d, BM25_CORPUS)
+        write_questions(self.d, "medqa", [{**q, "question": text} for q, text in zip(QUESTIONS, BM25_QUERIES)], "validation")
+        indexer.build_index_main(["--data", self.d, "--encoder", "bm25"])
+        self.retrieve("--k", "3")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def retrieve(self, *args):
+        retriever.retrieve_main(["--data", self.d, "--method", "bm25", *args])
+
+    def command(self, *args):
+        class Recording(FakeClient):
+            def ask(client, text):
+                self.sent.append(text)
+                return FakeClient.ask(client, text)
+        with mock.patch.object(baseline_rag, "Client", Recording), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
+            return baseline_rag.baseline_rag_main(["--model", "llama-3.1-8b-instruct", "--method", "bm25", "--data", self.d,
+                                                   "--results", os.path.join(self.d, "results"), "--env-file", "no-such-file", *args])
+
+    def test_a_dry_run_shows_the_prompt_with_the_retrieved_passages_and_needs_no_key_or_money(self):
+        logging.disable(logging.NOTSET)
+        try:
+            with self.assertLogs("baseline-rag", "INFO") as logs, mock.patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(self.command("--k", "2", "--dry-run"), 0)
+        finally:
+            logging.disable(logging.INFO)
+        text = "\n".join(logs.output)
+        self.assertIn("config_sha256", text)
+        self.assertIn("[1] Aspirin reduces fever and pain in adults.", text)                 # the best hit for the first question
+        self.assertNotIn("[3]", text)
+        with self.assertRaises(SystemExit):
+            self.command("--k", "2")                                                           # no --allow-paid
+        self.assertFalse(os.path.exists(os.path.join(self.d, "results", "experiments.jsonl")))
+
+    def test_a_run_saves_each_answer_with_its_chunks_in_a_folder_named_by_model_method_and_k_and_is_recorded(self):
+        self.command("--k", "2", "--allow-paid")
+        folder = os.path.join(self.d, "results", "baseline_rag", "medqa", "validation", "llama-3.1-8b-instruct__bm25-k2")
+        predictions = read_jsonl(os.path.join(folder, "predictions.jsonl"))
+        hits = {r["id"]: [h["id"] for h in r["hits"]][:2] for r in read_jsonl(os.path.join(self.d, "processed", "retrieval", "bm25", "validation.jsonl"))}
+        self.assertEqual({p["id"]: p["context_ids"] for p in predictions}, hits)
+        with open(os.path.join(folder, "run.json"), encoding="utf-8") as f:
+            info = json.load(f)
+        self.assertEqual((info["status"], info["settings"]["system"], info["settings"]["retrieval"]["k"], info["settings"]["prompt"]),
+                         ("complete", "baseline_rag", 2, "rag_baseline_v1"))
+        self.assertEqual(evaluate.evaluate_folder(folder, self.d)["accuracy"], 1.0)
+        self.assertEqual(len(self.sent), 6)
+        self.assertTrue(all("Here are some retrieved documents" in text and text.endswith(llm_only.ANSWER_FORMAT) for text in self.sent))
+        self.assertIn("[2] Fever pain fever pain.", self.sent[0])                                # the second hit of the first question
+        self.assertEqual([r["id"] for r in predictions], [q["id"] for q in QUESTIONS])
+        self.assertEqual([(r["system"], r["status"]) for r in read_jsonl(os.path.join(self.d, "results", "experiments.jsonl"))],
+                         [("baseline_rag", "complete")])
+        self.command("--k", "3", "--allow-paid")                                                # another k: another folder, not a clash
+        self.assertEqual(len(os.listdir(os.path.dirname(folder))), 2)
+
+    def test_the_search_results_must_be_complete_current_and_deep_enough(self):
+        with self.assertRaises(SystemExit):
+            self.command("--k", "4", "--allow-paid")                                           # retrieve kept only 3 per question
+        self.retrieve("--limit", "2", "--k", "3")
+        with self.assertRaises(SystemExit):
+            self.command("--k", "2", "--allow-paid")                                           # a partial search
+        self.retrieve("--k", "3")
+        write_questions(self.d, "medqa", QUESTIONS[:-1], "validation")
+        with self.assertRaises(SystemExit):
+            self.command("--k", "2", "--allow-paid")                                           # the questions changed since the search
+        write_questions(self.d, "medqa", [{**q, "question": text} for q, text in zip(QUESTIONS, BM25_QUERIES)], "validation")
+        with open(os.path.join(self.d, "processed", "index", "bm25", "tfs.bin"), "ab") as f:
+            f.write(b"\x01\x00")
+        with self.assertRaises(SystemExit):
+            self.command("--k", "2", "--allow-paid")                                           # the index changed
+        self.assertFalse(os.path.exists(os.path.join(self.d, "results", "baseline_rag")))
+
+    def test_each_check_of_the_search_results_stops_the_command_on_its_own(self):
+        retrieval = os.path.join(self.d, "processed", "retrieval", "bm25")
+        with open(os.path.join(retrieval, "validation.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+        hits = read_jsonl(os.path.join(retrieval, "validation.jsonl"))
+        questions = [{**q, "question": text} for q, text in zip(QUESTIONS, BM25_QUERIES)]
+        cases = {"a search made with --limit": lambda: write_json(os.path.join(retrieval, "validation.json"), {**meta, "limit": 6}),
+                 "other question text, same ids": lambda: write_questions(self.d, "medqa", [{**questions[0], "question": "Changed."}, *questions[1:]],
+                                                                          "validation"),
+                 "another index than the one searched": lambda: write_json(os.path.join(retrieval, "validation.json"),
+                                                                           {**meta, "index_files": {**meta["index_files"], "docs.bin": "0" * 64}}),
+                 "a question without hits": lambda: utils.write_jsonl(os.path.join(retrieval, "validation.jsonl"), hits[:-1])}
+        for name, damage in cases.items():
+            with self.subTest(name):
+                damage()
+                with self.assertRaises(SystemExit):
+                    self.command("--k", "2", "--allow-paid")
+                write_json(os.path.join(retrieval, "validation.json"), meta)
+                utils.write_jsonl(os.path.join(retrieval, "validation.jsonl"), hits)
+                write_questions(self.d, "medqa", questions, "validation")
+        self.command("--k", "2", "--allow-paid")                                                 # undamaged: runs
+
+
+class StatusTests(unittest.TestCase):
+    def build(self, d):
+        """A small but complete pipeline in d: questions with their report, corpus, BM25 index, search, leakage report, one finished run."""
+        self.results = os.path.join(d, "results")
+        questions = [{**q, "question": text} for q, text in zip(QUESTIONS, BM25_QUERIES)]
+        report = {"splits": {}}
+        for split in ("train", "validation", "test"):
+            path = write_questions(d, "medqa", questions, split)
+            report["splits"][split] = {"sha256": file_sha256(path), "written": len(questions)}
+        write_json(os.path.join(d, "processed", "medqa", "report.json"), report)
+        write_corpus(d, BM25_CORPUS)
+        indexer.build_index_main(["--data", d, "--encoder", "bm25"])
+        retriever.retrieve_main(["--data", d, "--method", "bm25", "--k", "3"])
+        corpus.check_leakage_main(["--data", d])
+        with mock.patch.object(baseline_rag, "Client", FakeClient), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
+            baseline_rag.baseline_rag_main(["--model", "llama-3.1-8b-instruct", "--method", "bm25", "--k", "2", "--allow-paid", "--data", d,
+                                            "--results", self.results, "--env-file", "no-such-file"])
+        self.run_folder = os.path.join(self.results, "baseline_rag", "medqa", "validation", "llama-3.1-8b-instruct__bm25-k2")
+
+    def levels(self, d, **kwargs):
+        return {stage: level for level, stage, _ in status.check_pipeline(d, self.results, **kwargs)}
+
+    def test_a_complete_pipeline_has_no_problem_and_only_the_missing_dense_index_is_to_do(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.build(d)
+            levels = self.levels(d)
+            self.assertEqual({s for s, level in levels.items() if level != "ok"}, {"index medcpt"})
+            self.assertEqual(levels["index medcpt"], "TODO")
+            self.assertEqual(status.status_main(["--data", d, "--results", self.results]), 0)
+
+    def test_each_kind_of_damage_is_reported_as_a_problem_or_a_job_to_do(self):
+        def append(path, data=b"\n"):
+            with open(path, "ab") as f:
+                f.write(data)
+        corpus_file = lambda d: os.path.join(d, "processed", "corpus", "cpg.jsonl")                  # noqa: E731
+        damage = {
+            "a changed question file": (lambda d: append(os.path.join(d, "processed", "medqa", "test.jsonl"), b" "),
+                                        {"medqa test": "PROBLEM", "leakage check": "PROBLEM", "search bm25 validation": "ok"}),
+            "a changed corpus file": (lambda d: append(corpus_file(d), b" "), {"corpus cpg": "PROBLEM"}),
+            "a changed index file": (lambda d: append(os.path.join(d, "processed", "index", "bm25", "docs.bin"), b"\x00"),
+                                     {"index bm25": "PROBLEM"}),
+            "a missing index file": (lambda d: os.remove(os.path.join(d, "processed", "index", "bm25", "tfs.bin")), {"index bm25": "PROBLEM"}),
+            "a corpus rebuilt after the index": (lambda d: update_corpus_sha(d), {"index bm25": "PROBLEM", "leakage check": "PROBLEM"}),
+            "a partial search": (lambda d: retriever.retrieve_main(["--data", d, "--method", "bm25", "--limit", "2"]),
+                                 {"search bm25 validation": "TODO"}),
+            "a search of other questions": (lambda d: edit_search_meta(d), {"search bm25 validation": "PROBLEM"}),
+            "a half-written answer": (lambda d: append(os.path.join(self.run_folder, "predictions.jsonl"), b'{"id": "q9", "pr'),
+                                      {"run baseline_rag/medqa/validation/llama-3.1-8b-instruct__bm25-k2": "PROBLEM"}),
+            "a stopped run": (lambda d: stop_run(self.run_folder), {"run baseline_rag/medqa/validation/llama-3.1-8b-instruct__bm25-k2": "TODO"}),
+        }
+
+        def update_corpus_sha(d):
+            path = os.path.join(d, "processed", "corpus", "report.json")
+            with open(path, encoding="utf-8") as f:
+                report = json.load(f)
+            report["cpg"]["sha256"] = "0" * 64
+            write_json(path, report)
+
+        def edit_search_meta(d):
+            path = os.path.join(d, "processed", "retrieval", "bm25", "validation.json")
+            with open(path, encoding="utf-8") as f:
+                meta = json.load(f)
+            write_json(path, {**meta, "question_file_sha256": "0" * 64})
+
+        def stop_run(folder):
+            with open(os.path.join(folder, "run.json"), encoding="utf-8") as f:
+                info = json.load(f)
+            write_json(os.path.join(folder, "run.json"), {**info, "status": "stopped", "answered": 3})
+
+        for name, (hurt, expected) in damage.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                self.build(d)
+                hurt(d)
+                levels = self.levels(d)
+                for stage, level in expected.items():
+                    self.assertEqual(levels[stage], level, stage)
+                self.assertEqual(status.status_main(["--data", d, "--results", self.results]),
+                                 1 if "PROBLEM" in expected.values() else 0)
+
+    def test_quick_does_not_hash_the_large_index_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.build(d)
+            with open(os.path.join(d, "processed", "index", "bm25", "docs.bin"), "ab") as f:
+                f.write(b"\x00")
+            self.assertEqual(self.levels(d, quick=True)["index bm25"], "ok")
+            self.assertEqual(self.levels(d)["index bm25"], "PROBLEM")

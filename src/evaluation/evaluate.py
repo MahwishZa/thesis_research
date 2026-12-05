@@ -4,8 +4,9 @@ sets is accuracy):
   95% interval  Wilson's score interval (Wilson 1927, JASA 22:209-212); the questions of a set are independent
   paired test   McNemar's exact test (McNemar 1947, Psychometrika 12:153-157) on the questions only one of two runs got right
   correction    Holm's step-down correction over the comparisons tested together (Holm 1979, Scand. J. Statistics 6:65-70)
-Also reported, as checks of the run rather than results: readable answers, refusals, the letters chosen against the true letters
-(a model that prefers one letter shows here), tokens and time.
+Also reported, as checks of the run rather than results: readable answers, refusals, answers cut off at the token limit, the
+letters chosen against the true letters (a model that prefers one letter shows here) and the accuracy of always giving the most
+frequent letter (the level to beat), tokens and time.
 
 Commands: python -m src.main evaluate <run folder> ...      (writes report.json next to predictions.jsonl)
           python -m src.main compare --pair <run A> <run B> [--pair ...] --out results/comparisons/<name>.json"""
@@ -49,8 +50,10 @@ def report(questions, predictions):
             "readable_answers": sum(1 for p in answered if p.get("pred") is not None),
             "invalid_answers": sum(1 for p in answered if p.get("pred") is None) + (n - len(answered)),
             "refusals": refused,
+            "truncated": sum(1 for p in answered if p.get("finish_reason") == "length"),
             "letters_chosen": dict(sorted(Counter(p["pred"] for p in answered if p.get("pred")).items())),
             "letters_true": dict(sorted(Counter(q["answer"] for q in questions).items())),
+            "majority_letter_accuracy": round(max(Counter(q["answer"] for q in questions).values()) / n, 4) if n else None,
             "tokens_in": sum(tokens_in), "tokens_out": sum(tokens_out),
             "mean_seconds": round(sum(p.get("seconds") or 0 for p in answered) / len(answered), 2) if answered else None}
 
@@ -84,7 +87,8 @@ def evaluate_main(argv=None):
         lo, hi = r["accuracy_95ci_wilson"]
         log.info(f"{folder}: accuracy {100 * r['accuracy']:.1f}% [{100 * lo:.1f}, {100 * hi:.1f}] of {r['questions']}; "
                  f"readable {r['readable_answers']}/{r['answered']}; "
-                 f"refusals {r['refusals']}; letters {r['letters_chosen']} (true {r['letters_true']}); "
+                 f"refusals {r['refusals']}, cut off {r['truncated']}; always the most frequent letter {100 * r['majority_letter_accuracy']:.1f}%; "
+                 f"letters {r['letters_chosen']} (true {r['letters_true']}); "
                  f"tokens {r['tokens_in']} in, {r['tokens_out']} out")
     return 0
 

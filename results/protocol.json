@@ -40,7 +40,7 @@
  "randomness": "greedy decoding, seed 0, pinned host; exact search; fixed seeds for any sampling; provider nondeterminism measured once on 50 validation questions; stopped runs resume, completed runs are never repeated",
  "leakage_checks": [
   "train or validation copies of test questions (0, prepare-medqa)",
-  "test questions appearing in the corpus (13-word overlap, as Brown et al. 2020)"
+  "questions of every split appearing in the corpus (check-leakage: a shared run of 12 consecutive words, one shorter than the 13-gram of Brown et al. 2020, so it flags at least as much)"
  ],
  "budget": {
   "openrouter_usd": 5,

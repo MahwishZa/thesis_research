@@ -23,7 +23,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 from src.data.preprocessing import DATASETS, load_questions, question_file
-from src.utils import get_logger, load_env, read_jsonl, text_sha256, write_json
+from src.utils import get_logger, load_env, read_jsonl, repair_jsonl, text_sha256, write_json
 from src.models.model import MODELS, ApiError, Client, Refused
 
 PAPER_PROMPT = ("The following are multiple choice questions about medical knowledge. Solve them in a step-by-step fashion, "
@@ -71,7 +71,7 @@ def code_commit():
     """The Git commit of the code (with "+changes" when files differ from it), or None outside a Git checkout."""
     try:
         commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, check=False).stdout.strip()
         return commit + ("+changes" if dirty else "")
     except (OSError, subprocess.CalledProcessError):
         return None
@@ -107,10 +107,12 @@ def record_run(registry, settings, out_dir, status, answered, total):
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
-def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None):
+def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None, make_prompt=None, extra=None):
     """Asks every question not yet answered in out_dir/predictions.jsonl. `ask(text)` returns the reply dict of src.models.model.
+    `make_prompt(q)` builds the prompt (default: the closed-book prompt); `extra(q)` gives fields added to the question's saved record.
     Returns the number of answers now saved. An API error stops the run after the answers already on their way are saved."""
     log = log or get_logger("run")
+    make_prompt = make_prompt or llm_only_prompt
     pred_path, info_path = os.path.join(out_dir, "predictions.jsonl"), os.path.join(out_dir, "run.json")
     os.makedirs(out_dir, exist_ok=True)
     if os.path.exists(info_path):
@@ -119,6 +121,9 @@ def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None):
         changed = [k for k in settings if before.get(k) != settings[k]]
         if changed:
             raise SystemExit(f"{out_dir} holds a run with other settings ({', '.join(changed)}): finish it as it was, or delete the folder")
+    cut = repair_jsonl(pred_path)
+    if cut:
+        log.warning(f"{pred_path}: {cut} bytes of a half-written last line were cut off; that question is asked again")
     done = {r["id"] for r in read_jsonl(pred_path)} if os.path.exists(pred_path) else set()
     todo = [q for q in questions if q["id"] not in done]
     log.info(f"{settings['model']} on {settings['dataset']}: {len(questions)} questions, {len(done)} already answered, {len(todo)} to ask")
@@ -128,7 +133,7 @@ def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None):
     def one(q):
         start = time.time()
         try:
-            reply = ask(llm_only_prompt(q))
+            reply = ask(make_prompt(q))
         except Refused as e:
             reply = {"text": "", "finish_reason": f"refused by host: {str(e)[:200]}"}
         return reply, time.time() - start
@@ -156,6 +161,7 @@ def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None):
                               "finish_reason": reply.get("finish_reason"), "served_by": reply.get("served_by"),
                               "tokens_in": reply.get("tokens_in"), "tokens_out": reply.get("tokens_out"), "seconds": round(seconds, 2),
                               "model": settings["model"], "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+                    record.update(extra(q) if extra else {})
                     f.write(json.dumps(record, ensure_ascii=False) + "\n")
                     f.flush()
                     done.add(q["id"])

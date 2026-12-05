@@ -34,9 +34,9 @@ from array import array
 from collections import Counter
 
 from src.models.embeddings import MedCPT, article_input
-from src.utils import file_sha256, get_logger, write_json, write_text
+from src.retrieval.corpus import SOURCES, corpus_inputs, read_chunks
+from src.utils import file_sha256, get_logger, update_json, write_json, write_text
 
-SOURCES = ("textbooks", "cpg", "pubmed")             # the order of the rows
 ENCODERS = {"medcpt": lambda: MedCPT("article")}
 DTYPE = "<f2"                                        # float16, little-endian: 2 bytes per number
 MAGIC = b"\x93NUMPY\x01\x00"
@@ -77,40 +77,12 @@ def npy_shape(path):
     return header["shape"], header["descr"], len(MAGIC) + 2 + size
 
 
-def corpus_inputs(data, sources):
-    """{source: {file, sha256, chunks}} of the chunk files, checked against data/processed/corpus/report.json."""
-    report_path = os.path.join(data, "processed", "corpus", "report.json")
-    if not os.path.isfile(report_path):
-        raise SystemExit(f"{report_path} is not there: build the corpus first (python -m src.main build-corpus)")
-    with open(report_path, encoding="utf-8") as f:
-        report = json.load(f)
-    inputs = {}
-    for source in sources:
-        path = os.path.join(data, "processed", "corpus", f"{source}.jsonl")
-        if source not in report or not os.path.isfile(path):
-            raise SystemExit(f"{source}: no chunks or no report section; run python -m src.main build-corpus --source {source}")
-        sha = file_sha256(path)
-        if sha != report[source]["sha256"]:
-            raise SystemExit(f"{path} differs from its corpus report (SHA-256); rebuild it with build-corpus --source {source}")
-        inputs[source] = {"file": f"processed/corpus/{source}.jsonl", "sha256": sha, "chunks": report[source]["chunks"]}
-    return inputs
-
-
-def chunks_of(data, sources):
-    """(source, chunk) for every chunk, in the order of the rows."""
-    for source in sources:
-        with open(os.path.join(data, "processed", "corpus", f"{source}.jsonl"), encoding="utf-8") as f:
-            for line in f:
-                if line.strip():
-                    yield source, json.loads(line)
-
-
 def row_ranges(data, sources, inputs):
     """(ids in row order, {source: [start, end)}); each source must have the number of chunks its report records."""
     ids, ranges = [], {}
     for source in sources:
         start = len(ids)
-        ids.extend(chunk["id"] for _, chunk in chunks_of(data, [source]))
+        ids.extend(chunk["id"] for _, chunk in read_chunks(data, [source]))
         if len(ids) - start != inputs[source]["chunks"]:
             raise SystemExit(f"{source}: {len(ids) - start} chunks, its report {inputs[source]['chunks']}")
         ranges[source] = [start, len(ids)]
@@ -122,7 +94,7 @@ def row_ranges(data, sources, inputs):
 def benchmark(data, sources, total, n, encoder, batch_size, log):
     """Encodes about n chunks spread evenly over the corpus (after one untimed warm-up batch); writes nothing."""
     step = max(1, total // n)
-    sample = [article_input(chunk) for i, (_, chunk) in enumerate(chunks_of(data, sources)) if i % step == 0][:n]
+    sample = [article_input(chunk) for i, (_, chunk) in enumerate(read_chunks(data, sources)) if i % step == 0][:n]
     encoder.encode(sample[:batch_size])
     start = time.perf_counter()
     for k in range(0, len(sample), batch_size):
@@ -169,7 +141,7 @@ def encode_rows(data, sources, ids, done, encoder, batch_size, path, log):
             log.info(f"{done + encoded:,} of {len(ids):,} rows; {rate:.0f} per second; about {(len(ids) - done - encoded) / rate / 3600:.1f} hours left")
 
     with open(path, "ab") as f:
-        for i, (_, chunk) in enumerate(chunks_of(data, sources)):
+        for i, (_, chunk) in enumerate(read_chunks(data, sources)):
             if i < done:
                 continue
             if chunk["id"] != ids[i]:
@@ -182,17 +154,6 @@ def encode_rows(data, sources, ids, done, encoder, batch_size, path, log):
     return encoded, time.perf_counter() - start
 
 
-def update_report(data, name, section):
-    path = os.path.join(data, "processed", "index", "report.json")
-    report = {}
-    if os.path.isfile(path):
-        with open(path, encoding="utf-8") as f:
-            report = json.load(f)
-    report[name] = section
-    write_json(path, report)
-    return path
-
-
 def build_bm25(data, sources, inputs, ids, ranges, log):
     """Writes the BM25 index of the chunk texts (rows as in ids) and its report section; returns the report path."""
     check_arrays()
@@ -202,7 +163,7 @@ def build_bm25(data, sources, inputs, ids, ranges, log):
     if os.path.isfile(manifest_path):
         os.remove(manifest_path)                         # an unfinished build must not look finished
     postings, lengths = {}, array("I")
-    for row, (_, chunk) in enumerate(chunks_of(data, sources)):
+    for row, (_, chunk) in enumerate(read_chunks(data, sources)):
         tokens = tokenize(chunk["text"])
         lengths.append(len(tokens))
         for term, count in Counter(tokens).items():
@@ -231,7 +192,8 @@ def build_bm25(data, sources, inputs, ids, ranges, log):
     write_json(manifest_path, manifest)
     names = ("docs.bin", "tfs.bin", "lengths.bin", "vocab.json", "ids.txt")
     section = {**manifest, "files": {n: {"file": f"processed/index/bm25/{n}", "sha256": file_sha256(os.path.join(folder, n))} for n in names}}
-    path = update_report(data, "bm25", section)
+    path = os.path.join(data, "processed", "index", "report.json")
+    update_json(path, "bm25", section)
     log.info(f"bm25: {len(vocab):,} terms, {offset:,} postings -> {folder}; report -> {path}")
     return path
 
@@ -289,6 +251,7 @@ def build_index_main(argv=None):
                          for name in ("embeddings.npy", "ids.txt")},
                "last_session": {"rows_encoded": encoded, "seconds": round(seconds, 1),
                                 "rows_per_second": round(encoded / seconds, 1) if encoded and seconds else None}}
-    report_path = update_report(a.data, a.encoder, section)
+    report_path = os.path.join(a.data, "processed", "index", "report.json")
+    update_json(report_path, a.encoder, section)
     log.info(f"{a.encoder}: {shape[0]:,} rows of {shape[1]} -> {paths['embeddings.npy']}; report -> {report_path}")
     return 0

@@ -19,6 +19,7 @@ import json
 import math
 import mmap
 import os
+import time
 from collections import Counter
 
 from src.data.preprocessing import load_questions
@@ -47,25 +48,33 @@ class Bm25:
         self.ids = read_ids(os.path.join(folder, "ids.txt"))
         self.k1, self.b, self.rows = self.manifest["k1"], self.manifest["b"], self.manifest["rows"]
         self.files, self.views = [], {}
-        for name, code in (("docs.bin", "I"), ("tfs.bin", "H"), ("lengths.bin", "I")):
-            handle = open(os.path.join(folder, name), "rb")
-            self.files.append(handle)
-            self.views[name] = memoryview(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)).cast(code)
-        average = self.manifest["average_length"]
-        self.norm = [self.k1 * (1 - self.b + self.b * length / average) for length in self.views["lengths.bin"]]
-        if len(self.norm) != self.rows or len(self.ids) != self.rows:
-            raise SystemExit(f"{folder}: {len(self.norm)} lengths and {len(self.ids)} ids for {self.rows} rows")
+        try:
+            for name, code in (("docs.bin", "I"), ("tfs.bin", "H"), ("lengths.bin", "I")):
+                handle = open(os.path.join(folder, name), "rb")      # noqa: SIM115 (closed by close())
+                self.files.append(handle)
+                self.views[name] = memoryview(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)).cast(code)
+            average = self.manifest["average_length"]
+            self.norm = [self.k1 * (1 - self.b + self.b * length / average) for length in self.views["lengths.bin"]]
+            if len(self.norm) != self.rows or len(self.ids) != self.rows:
+                raise SystemExit(f"{folder}: {len(self.norm)} lengths and {len(self.ids)} ids for {self.rows} rows")
+        except BaseException:
+            self.close()                                             # never leave the index files open (Windows locks them)
+            raise
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
+    def close(self):
         for view in self.views.values():
             mapped = view.obj
             view.release()
             mapped.close()
         for handle in self.files:
             handle.close()
+        self.views, self.files = {}, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
     def search(self, text, k):
         """[(row, score)] of the k best chunks for the text, best first (ties: the lower row)."""
@@ -154,8 +163,11 @@ def retrieve_main(argv=None):
     texts, meta = [q["question"] for q in questions], {}
     if a.method == "bm25":
         with Bm25(folder) as index:
-            ids = index.ids
-            found = [index.search(text, a.k) for text in texts]
+            ids, found, start = index.ids, [], time.perf_counter()
+            for number, text in enumerate(texts, 1):
+                found.append(index.search(text, a.k))
+                if number % 100 == 0 or number == len(texts):
+                    log.info(f"bm25: {number}/{len(texts)} questions searched in {time.perf_counter() - start:.0f} s")
         hits = [[(ids[row], score) for row, score in rows] for rows in found]
     else:
         ids = read_ids(os.path.join(folder, "ids.txt"))

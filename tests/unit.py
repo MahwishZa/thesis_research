@@ -1,6 +1,7 @@
 """Unit tests: each function on small hand-made inputs, no network, no key, no credit."""
 import gc
 import gzip
+import http.client
 import importlib.util
 import io
 import json
@@ -17,7 +18,7 @@ from src import main
 from src.data import preprocessing
 from src.evaluation import evaluate, metrics
 from src.models import model
-from src.pipelines import llm_only
+from src.pipelines import baseline_rag, llm_only
 from src.models import embeddings
 from src.retrieval import corpus, indexer, retriever
 from src import utils
@@ -35,14 +36,86 @@ class UtilsTests(unittest.TestCase):
                 f.write(b"a\r\nb\r\n")
             self.assertEqual(text_sha256(crlf), text_sha256(lf))
 
-    def test_a_broken_download_leaves_no_file_behind(self):
-        response = mock.MagicMock()
-        response.__enter__.return_value.read.side_effect = [b"part", ConnectionError("cut")]
-        with tempfile.TemporaryDirectory() as d, mock.patch("urllib.request.urlopen", return_value=response):
+    def test_a_cut_download_is_retried_and_a_short_one_is_never_taken_for_whole(self):
+        def reply(parts, length, status=200):
+            r = mock.MagicMock()
+            r.__enter__.return_value.status, r.__enter__.return_value.headers = status, {"Content-Length": str(length)}
+            r.__enter__.return_value.read.side_effect = [*parts, b""]
+            return r
+        with tempfile.TemporaryDirectory() as d, mock.patch("time.sleep") as slept:
             path = os.path.join(d, "raw", "file.jsonl")
-            with self.assertRaises(ConnectionError):
+            with mock.patch("urllib.request.urlopen", side_effect=[reply([b"part", ConnectionError("cut")], 10), reply([b"whole file"], 10)]) as opened:
                 utils.fetch("https://example.invalid/file.jsonl", path)
-            self.assertEqual(os.listdir(os.path.join(d, "raw")), [])
+            self.assertEqual((opened.call_count, slept.call_count, os.listdir(os.path.dirname(path))), (2, 1, ["file.jsonl"]))
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), b"whole file")
+            os.unlink(path)
+            with mock.patch("urllib.request.urlopen", side_effect=lambda *a, **k: reply([b"part"], 10)) as opened, \
+                    self.assertRaises(http.client.IncompleteRead):
+                utils.fetch("https://example.invalid/file.jsonl", path)               # 4 bytes of 10, every time
+            self.assertEqual((opened.call_count, os.listdir(os.path.dirname(path))), (4, []))
+            big = os.path.join(d, "big.tar.gz")                                      # a resumed download keeps what it has and goes on
+            with mock.patch("urllib.request.urlopen", side_effect=[reply([b"hello "], 11), reply([b"world"], 5, 206)]) as opened:
+                utils.fetch("https://example.invalid/big.tar.gz", big, resume=True)
+            self.assertEqual(opened.call_args[0][0].get_header("Range"), "bytes=6-")
+            with open(big, "rb") as f:
+                self.assertEqual(f.read(), b"hello world")
+
+    def test_only_network_failures_and_busy_servers_are_retried(self):
+        def http_error(code):
+            return urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(b""))
+        with mock.patch("time.sleep"):
+            calls = iter([http_error(503), http_error(429), "ok"])
+            def flaky():
+                outcome = next(calls)
+                if outcome != "ok":
+                    raise outcome
+                return outcome
+            self.assertEqual(utils.retrying(flaky), "ok")
+            for error in (http_error(404), PermissionError("disk")):
+                count = []
+                def failing():
+                    count.append(1)
+                    raise error
+                with self.subTest(error=repr(error)), self.assertRaises(type(error)):
+                    utils.retrying(failing)
+                self.assertEqual(len(count), 1)                                       # not retried
+            count = []
+            def always_down():
+                count.append(1)
+                raise ConnectionError("down")
+            with self.assertRaises(ConnectionError):
+                utils.retrying(always_down)
+            self.assertEqual(len(count), 4)
+
+    def test_a_jsonl_file_is_written_whole_or_not_at_all_and_a_torn_last_line_is_cut_off(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.jsonl")
+            utils.write_jsonl(path, ({"i": i} for i in range(3)))                    # records from a generator are streamed
+            self.assertEqual(read_jsonl(path), [{"i": 0}, {"i": 1}, {"i": 2}])
+            def broken():
+                yield {"i": 9}
+                raise RuntimeError("stopped")
+            with self.assertRaises(RuntimeError):
+                utils.write_jsonl(path, broken())
+            self.assertEqual((read_jsonl(path), os.listdir(d)), ([{"i": 0}, {"i": 1}, {"i": 2}], ["x.jsonl"]))
+            with open(path, "ab") as f:
+                f.write(b'{"i": 3, "tex')                                            # a write cut by a power failure
+            self.assertEqual(utils.repair_jsonl(path), 13)
+            self.assertEqual(read_jsonl(path), [{"i": 0}, {"i": 1}, {"i": 2}])
+            self.assertEqual((utils.repair_jsonl(path), utils.repair_jsonl(os.path.join(d, "none.jsonl"))), (0, 0))
+            with open(path, "wb") as f:
+                f.write(b'{"i": 0')                                                   # only a torn line: nothing is kept
+            self.assertEqual((utils.repair_jsonl(path), os.path.getsize(path)), (7, 0))
+
+    def test_one_section_of_a_report_is_set_and_the_others_are_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "report.json")
+            utils.update_json(path, "a", {"n": 1})
+            utils.update_json(path, "b", {"n": 2})
+            utils.update_json(path, "a", {"n": 3})
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {"a": {"n": 3}, "b": {"n": 2}})
 
 
 def medqa_row(question, answer="A", options=None):
@@ -168,20 +241,6 @@ PUBMED_XML = """<?xml version="1.0"?><PubmedArticleSet>
 
 
 class CorpusSourceTests(unittest.TestCase):
-    def test_a_resumed_download_continues_the_partial_file(self):
-        reply = mock.MagicMock()
-        reply.__enter__.return_value.status = 206
-        reply.__enter__.return_value.read.side_effect = [b"world", b""]
-        with tempfile.TemporaryDirectory() as d, mock.patch("urllib.request.urlopen", return_value=reply) as opened:
-            path = os.path.join(d, "big.tar.gz")
-            with open(path + ".part", "wb") as f:
-                f.write(b"hello ")
-            utils.fetch("https://example.invalid/big.tar.gz", path, resume=True)
-            self.assertEqual(opened.call_args[0][0].get_header("Range"), "bytes=6-")
-            with open(path, "rb") as f:
-                self.assertEqual(f.read(), b"hello world")
-            self.assertFalse(os.path.exists(path + ".part"))
-
     def test_a_downloaded_file_is_reused_only_when_intact_and_a_pinned_hash_is_enforced(self):
         def fake(url, path, resume=False):
             calls.append(url)
@@ -286,6 +345,19 @@ class RunTests(unittest.TestCase):
             with open(os.path.join(d, "run.json"), encoding="utf-8") as f:
                 self.assertEqual(json.load(f)["status"], "complete")
 
+    def test_a_run_cut_in_the_middle_of_a_write_resumes_and_asks_the_half_written_question_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            llm_only.run(self.questions, self.fake([]), d, self.settings)
+            path = os.path.join(d, "predictions.jsonl")
+            with open(path, "rb") as f:
+                lines = f.read().splitlines(keepends=True)
+            with open(path, "wb") as f:
+                f.write(b"".join(lines[:4]) + lines[4][:30])                      # the power failed while q4 was being written
+            calls = []
+            llm_only.run(self.questions, self.fake(calls), d, self.settings)
+            self.assertEqual(calls, ["Q4", "Q5"])
+            self.assertEqual(sorted(p["id"] for p in read_jsonl(path)), [f"q{i}" for i in range(6)])
+
     def test_a_refusal_is_saved_as_an_invalid_answer_and_the_run_goes_on(self):
         with tempfile.TemporaryDirectory() as d:
             llm_only.run(self.questions, self.fake([], refuse_on="Q2"), d, self.settings)
@@ -337,6 +409,13 @@ class LlmTests(unittest.TestCase):
         good.__enter__.return_value.read.return_value = b'{"ok": 1}'
         with mock.patch("urllib.request.urlopen", side_effect=[busy, good]), mock.patch("time.sleep"):
             self.assertEqual(model.post_json("https://example.invalid/x", {}, {}), {"ok": 1})
+        html = mock.MagicMock()
+        html.__enter__.return_value.read.return_value = b"<html>gateway</html>"
+        cut = mock.MagicMock()
+        cut.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"x")
+        with mock.patch("urllib.request.urlopen", side_effect=[html, cut, good]), mock.patch("time.sleep") as slept:
+            self.assertEqual(model.post_json("https://example.invalid/x", {}, {}), {"ok": 1})       # a non-JSON and a cut reply are retried
+            self.assertEqual(slept.call_count, 2)
         bad = urllib.error.HTTPError("u", 401, "no", {}, io.BytesIO(b"bad key"))
         with mock.patch("urllib.request.urlopen", side_effect=[bad]), self.assertRaises(model.ApiError):
             model.post_json("https://example.invalid/x", {}, {})
@@ -388,6 +467,13 @@ class EvaluateTests(unittest.TestCase):
         preds = {"q0": {"pred": "A"}, "q1": {"pred": "B"}, "q2": {"pred": None, "finish_reason": "refused by host: x"}}
         r = evaluate.report(qs, preds)
         self.assertEqual((r["correct"], r["accuracy"], r["invalid_answers"], r["refusals"], r["readable_answers"]), (1, 0.25, 2, 1, 2))
+
+    def test_the_report_counts_answers_cut_off_at_the_token_limit_and_gives_the_level_of_always_guessing_the_commonest_letter(self):
+        qs = [{"id": f"q{i}", "options": {"A": "", "B": ""}, "answer": a} for i, a in enumerate("AAAB")]
+        preds = {"q0": {"pred": "A", "finish_reason": "stop"}, "q1": {"pred": None, "finish_reason": "length"},
+                 "q2": {"pred": None, "finish_reason": "length"}, "q3": {"pred": "B", "finish_reason": "stop"}}
+        r = evaluate.report(qs, preds)
+        self.assertEqual((r["truncated"], r["majority_letter_accuracy"], r["accuracy"]), (2, 0.75, 0.5))
 
 
 class IndexTests(unittest.TestCase):
@@ -464,6 +550,18 @@ class SearchTests(unittest.TestCase):
             self.assertEqual(found.shape, (3, 7))                                   # fewer chunks than k: all of them
 
 
+class BaselinePromptTests(unittest.TestCase):
+    def test_the_papers_prompt_is_kept_word_for_word_with_the_numbered_passages_in_front_of_the_question(self):
+        q = {"question": "Which drug?", "options": {"A": "Aspirin", "B": "Insulin"}}
+        prompt = baseline_rag.baseline_prompt(q, ["First {passage} text.", "Second text."])
+        start, end = llm_only.PAPER_PROMPT.split("Here is the question:")
+        self.assertTrue(prompt.startswith(start))
+        self.assertIn("[1] First {passage} text.\n[2] Second text.\n\nHere is the question: Which drug?\nA. Aspirin\nB. Insulin", prompt)
+        self.assertTrue(prompt.endswith(llm_only.ANSWER_FORMAT))
+        self.assertEqual(prompt.count("Here is the question:"), 1)
+        self.assertNotEqual(baseline_rag.prompt_sha256(), llm_only.prompt_sha256())
+
+
 class MainTests(unittest.TestCase):
     def test_help_and_an_unknown_command(self):
         with mock.patch("builtins.print"):
@@ -471,6 +569,6 @@ class MainTests(unittest.TestCase):
             self.assertEqual(main.main(["no-such-command"]), 2)
 
     def test_every_stage_has_its_command_and_the_help_lists_each(self):
-        commands = {"prepare-medqa", "build-corpus", "build-index", "check-leakage", "retrieve", "models", "llm-only", "evaluate", "compare"}
+        commands = {"prepare-medqa", "build-corpus", "build-index", "check-leakage", "retrieve", "baseline-rag", "models", "status", "llm-only", "evaluate", "compare"}
         self.assertEqual(set(main.COMMANDS), commands)
         self.assertTrue(all(re.search(rf"^\s*{c}\s", main.__doc__, re.M) for c in commands))      # 3.13 strips the docstring indentation

@@ -41,7 +41,7 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_src_is_the_researchers_package_layout(self):
         self.assertEqual(sorted(p for p in tracked() if p.startswith("src/")),
-                         sorted(f"src/{m}.py" for m in ("__init__", "main", "utils", "data/preprocessing", "models/model", "models/embeddings",
+                         sorted(f"src/{m}.py" for m in ("__init__", "main", "status", "utils", "data/preprocessing", "models/model", "models/embeddings",
                                                         "pipelines/llm_only", "pipelines/baseline_rag",
                                                         "pipelines/proposed_rag", "retrieval/corpus", "retrieval/indexer",
                                                         "retrieval/retriever", "evaluation/evaluate", "evaluation/metrics")))

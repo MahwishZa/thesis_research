@@ -1,14 +1,18 @@
 """Small helpers shared by every command: JSON and JSONL files written atomically with LF line endings (the same bytes on
-Windows and Linux), SHA-256 fingerprints, the text cleaning of the questions and the corpus, downloads (plain URLs and Hugging Face dataset files at one commit), the .env loader and
-the logger."""
+Windows and Linux), repair of a torn JSONL file, SHA-256 and MD5 fingerprints, the text cleaning of the questions and the corpus,
+downloads that check their size and retry (plain URLs and Hugging Face dataset files at one commit), the .env loader and the
+logger."""
 import datetime
 import hashlib
+import http.client
 import json
 import logging
 import os
 import re
 import tempfile
+import time
 import unicodedata
+import urllib.error
 import urllib.request
 
 HF = "https://huggingface.co"
@@ -20,14 +24,15 @@ def read_jsonl(path):
         return [json.loads(line) for line in f if line.strip()]
 
 
-def write_text(path, text):
-    """Writes the whole file or nothing: a temporary file in the same folder, then a rename. Always LF line endings."""
+def write_atomic(path, fill):
+    """Writes the whole file or nothing: `fill(f)` writes into a temporary file in the same folder, which then replaces `path`.
+    Always LF line endings."""
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     handle, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+            fill(f)
         os.chmod(tmp, 0o644)              # mkstemp makes the file private; the written file is an ordinary one
         os.replace(tmp, path)
     except BaseException:
@@ -36,21 +41,58 @@ def write_text(path, text):
         raise
 
 
+def write_text(path, text):
+    write_atomic(path, lambda f: f.write(text))
+
+
 def write_json(path, obj):
     write_text(path, json.dumps(obj, indent=2, ensure_ascii=False) + "\n")
 
 
 def write_jsonl(path, records):
-    write_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
+    """One JSON object per line, written record by record (a large corpus is never held as one string)."""
+    def fill(f):
+        for r in records:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    write_atomic(path, fill)
 
 
-def file_sha256(path):
-    """SHA-256 of the bytes as they are (for downloaded files)."""
-    digest = hashlib.sha256()
+def update_json(path, key, value):
+    """Sets one key of a JSON object file (created when missing) and keeps the others: the sections of a report."""
+    obj = {}
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            obj = json.load(f)
+    obj[key] = value
+    write_json(path, obj)
+
+
+def repair_jsonl(path):
+    """Cuts a half-written last line off a JSONL file that only ever grows one whole line at a time (a power cut or a kill during a
+    write leaves a line without its line break). Returns the number of bytes cut, 0 for a file that is whole or missing."""
+    if not os.path.isfile(path):
+        return 0
+    with open(path, "rb") as f:
+        data = f.read()
+    if not data or data.endswith(b"\n"):
+        return 0
+    keep = data.rfind(b"\n") + 1
+    with open(path, "r+b") as f:
+        f.truncate(keep)
+    return len(data) - keep
+
+
+def file_digest(path, algorithm="sha256"):
+    """The hex digest of the bytes of a file as they are (for downloaded files; NCBI publishes MD5 values)."""
+    digest = hashlib.new(algorithm)
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def file_sha256(path):
+    return file_digest(path)
 
 
 def text_sha256(path):
@@ -59,40 +101,75 @@ def text_sha256(path):
         return hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def _normalised(text):
+    """NFC, invisible characters removed, other control characters replaced by a space."""
+    text = INVISIBLE.sub("", unicodedata.normalize("NFC", str(text)))
+    return "".join(c if c.isprintable() or c.isspace() else " " for c in text)
+
+
 def clean_text(text):
     """Unicode NFC (canonical composition: no character changes its meaning), invisible characters removed, other control
     characters replaced by a space, every run of whitespace replaced by one space, trimmed. No rewording."""
-    text = INVISIBLE.sub("", unicodedata.normalize("NFC", str(text)))
-    text = "".join(c if c.isprintable() or c.isspace() else " " for c in text)
-    return re.sub(r"\s+", " ", text).strip()
+    return re.sub(r"\s+", " ", _normalised(text)).strip()
 
 
 def clean_lines(text):
     """Like clean_text, but the line structure is kept for chunking: line breaks stay, spaces and tabs inside a line become one
     space, lines are trimmed, and two or more line breaks in a row (a paragraph break) become one blank line.
     " ".join(clean_lines(t).split()) == clean_text(t)."""
-    text = INVISIBLE.sub("", unicodedata.normalize("NFC", str(text))).replace("\r\n", "\n").replace("\r", "\n")
-    text = "".join(c if c.isprintable() or c.isspace() else " " for c in text)
+    text = _normalised(str(text).replace("\r\n", "\n").replace("\r", "\n"))
     lines = [re.sub(r"[^\S\n]+", " ", line).strip() for line in text.split("\n")]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
-def fetch(url, path, resume=False):
-    """Downloads `url` into `path` through a temporary file. A broken download leaves no file behind, unless `resume` is set (for
-    large files): then the partial `.part` file is kept and the next call continues it where it stopped."""
+NETWORK_ERRORS = (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError)
+RETRY_STATUS = {408, 429, 500, 502, 503, 504}
+
+
+def retrying(call, tries=4, log=None):
+    """call() with up to `tries` attempts, waiting 2, 4, 8 ... seconds between them, for network failures (a cut connection, a
+    timeout, a busy server). An HTTP error that retrying cannot fix (404, 403 ...) and errors on this computer are raised at once."""
+    for attempt in range(tries):
+        try:
+            return call()
+        except urllib.error.HTTPError as e:
+            if e.code not in RETRY_STATUS or attempt == tries - 1:
+                raise
+        except NETWORK_ERRORS:
+            if attempt == tries - 1:
+                raise
+        wait = 2 ** (attempt + 1)
+        if log:
+            log.warning(f"network failure; attempt {attempt + 2} of {tries} in {wait} s")
+        time.sleep(wait)
+
+
+def fetch(url, path, resume=False, log=None):
+    """Downloads `url` into `path` through a temporary file, retrying cut connections. The size received must equal the server's
+    Content-Length, so a transfer that stops early is never taken for a whole file. A broken download leaves no file behind,
+    unless `resume` is set (for large files): then the partial `.part` file is kept and the next attempt (or call) continues it."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = path + (".part" if resume else ".tmp")
-    done = os.path.getsize(tmp) if resume and os.path.exists(tmp) else 0
-    request = urllib.request.Request(url, headers={"Range": f"bytes={done}-"} if done else {})
-    try:
-        with urllib.request.urlopen(request, timeout=300) as r, open(tmp, "ab" if done and r.status == 206 else "wb") as f:
-            while block := r.read(1 << 20):
-                f.write(block)
-        os.replace(tmp, path)
-    except BaseException:
-        if not resume and os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+
+    def attempt():
+        done = os.path.getsize(tmp) if resume and os.path.exists(tmp) else 0
+        request = urllib.request.Request(url, headers={"Range": f"bytes={done}-"} if done else {})
+        try:
+            with urllib.request.urlopen(request, timeout=300) as r, open(tmp, "ab" if done and r.status == 206 else "wb") as f:
+                expected = r.headers.get("Content-Length") if r.headers else None
+                got = 0
+                while block := r.read(1 << 20):
+                    f.write(block)
+                    got += len(block)
+            if expected is not None and got != int(expected):
+                raise http.client.IncompleteRead(b"", int(expected) - got)
+            os.replace(tmp, path)
+        except BaseException:
+            if not resume and os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
+
+    retrying(attempt, log=log)
 
 
 def url_download(folder, url, pin, refresh, log):
@@ -119,8 +196,10 @@ def url_download(folder, url, pin, refresh, log):
 
 
 def http_text(url):
-    with urllib.request.urlopen(url, timeout=120) as r:
-        return r.read().decode("utf-8")
+    def get():
+        with urllib.request.urlopen(url, timeout=120) as r:
+            return r.read().decode("utf-8")
+    return retrying(get)
 
 
 def http_json(url):

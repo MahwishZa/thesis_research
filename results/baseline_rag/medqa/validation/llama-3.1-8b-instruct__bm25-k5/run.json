@@ -1,0 +1,38 @@
+{
+  "settings": {
+    "system": "baseline_rag",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "llama-3.1-8b-instruct",
+    "model_settings": {
+      "id": "meta-llama/llama-3.1-8b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 1024,
+      "route": [
+        "deepinfra/fp8"
+      ]
+    },
+    "prompt": "rag_baseline_v1",
+    "prompt_sha256": "b81075752b273ed7404f0339d83186e393bc9fb63e20eadda213bfb0c1afbd8c",
+    "retrieval": {
+      "method": "bm25",
+      "k": 5,
+      "hits_sha256": "47c753ebf417fdb37e1035e223900238e09f2d89c2140e8b0aa6b6d1d46818b1",
+      "index_files": {
+        "docs.bin": "b1c9216a22309aeb6a819fa1bab555916d3baca4407517666f52c49a670c0a9a",
+        "tfs.bin": "788c2f532a0d5e94517d8d72bcf60c7ec10615bc73f4a79aa186fce0522372b7",
+        "lengths.bin": "82d74b56ca16b042323d3be5d25a99da78630f6ababaf10d1cba016e734c44cf",
+        "vocab.json": "e25ee77963a40dd1307edd63dea8ac3e7404f9dc91604296ae0e3650e1d16c1a",
+        "ids.txt": "17708f89ce720c2b68b08834fc94340b1a1256d0989ea6539488cf53a4b1d3c1"
+      }
+    }
+  },
+  "status": "complete",
+  "answered": 1272,
+  "of": 1272,
+  "config_sha256": "0ff4d5216e1c0e56deb98a4e26e8ce4e9ce5dcdfdfac2de158d66acd6d84a3b4",
+  "code_commit": "2f8f7325423d5fe44db0be5d755f06543a011e3a"
+}

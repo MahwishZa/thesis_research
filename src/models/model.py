@@ -12,6 +12,7 @@ family and size in a newer version (not in the paper: a reported deviation). The
 on MedQA once its host is decided. Decoding is greedy (temperature 0), as in the paper (Appendix A.3). Every call costs credit,
 so a run needs --allow-paid. `python -m src.main models` prints the price and availability before anything is spent."""
 import argparse
+import http.client
 import json
 import os
 import re
@@ -88,7 +89,7 @@ def post_json(url, head, body, retries=6, timeout=180, log=None):
             if e.code not in RETRY_CODES or attempt == retries:
                 raise ApiError(f"HTTP {e.code}: {detail}") from None
             wait = float(e.headers.get("Retry-After") or min(60, 2 ** (attempt + 1)))
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, ValueError) as e:     # ValueError: a reply that is not JSON
             if attempt == retries:
                 raise ApiError(f"network error: {e}") from None
             wait = min(60, 2 ** (attempt + 1))

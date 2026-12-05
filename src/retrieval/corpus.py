@@ -44,8 +44,7 @@ from collections import Counter
 
 from src import utils
 from src.data.preprocessing import MEDQA_REPO, MEDQA_REVISION, load_questions
-from src.retrieval.indexer import corpus_inputs
-from src.utils import clean_lines, clean_text, file_sha256, get_logger, read_jsonl, write_json, write_jsonl
+from src.utils import (clean_lines, clean_text, file_digest, file_sha256, get_logger, read_jsonl, update_json, write_json, write_jsonl)
 
 MAX_WORDS, OVERLAP_WORDS = 128, 32
 SPLITTERS = (re.compile(r"\n\s*\n"), re.compile(r"\n"), re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\[])"),
@@ -183,14 +182,6 @@ def pubmed_articles(path):
             el.clear()
 
 
-def md5_of(path):
-    digest = hashlib.md5()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def word_summary(chunks):
     sizes = [c["words"] for c in chunks]
     return {"min": min(sizes), "median": statistics.median(sizes), "max": max(sizes),
@@ -236,7 +227,7 @@ def build_pubmed(a, log):
     for name in names:
         path, entry = utils.url_download(folder, PUBMED_BASELINE + name, None, a.refresh, log)
         expected = re.search(r"[0-9a-f]{32}", utils.http_text(PUBMED_BASELINE + name + ".md5")).group(0)
-        if md5_of(path) != expected:
+        if file_digest(path, "md5") != expected:
             raise SystemExit(f"{name}: its MD5 differs from NCBI's {name}.md5; delete it and run again")
         files[name] = {**entry, "md5": expected}
         for art in pubmed_articles(path):
@@ -273,6 +264,46 @@ def pick_textbooks(names, revision):
 BUILDERS = {"textbooks": build_textbooks, "cpg": build_cpg, "pubmed": build_pubmed}
 
 
+SOURCES = ("textbooks", "cpg", "pubmed")             # the sources of the corpus, in the order of the index rows
+
+
+def corpus_inputs(data, sources):
+    """{source: {file, sha256, chunks}} of the chunk files, checked against data/processed/corpus/report.json."""
+    report_path = os.path.join(data, "processed", "corpus", "report.json")
+    if not os.path.isfile(report_path):
+        raise SystemExit(f"{report_path} is not there: build the corpus first (python -m src.main build-corpus)")
+    with open(report_path, encoding="utf-8") as f:
+        report = json.load(f)
+    inputs = {}
+    for source in sources:
+        path = os.path.join(data, "processed", "corpus", f"{source}.jsonl")
+        if source not in report or not os.path.isfile(path):
+            raise SystemExit(f"{source}: no chunks or no report section; run python -m src.main build-corpus --source {source}")
+        sha = file_sha256(path)
+        if sha != report[source]["sha256"]:
+            raise SystemExit(f"{path} differs from its corpus report (SHA-256); rebuild it with build-corpus --source {source}")
+        inputs[source] = {"file": f"processed/corpus/{source}.jsonl", "sha256": sha, "chunks": report[source]["chunks"]}
+    return inputs
+
+
+def chunks_of(data, sources):
+    """(source, chunk) for every chunk, in the order of the rows."""
+    for source in sources:
+        with open(os.path.join(data, "processed", "corpus", f"{source}.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    yield source, json.loads(line)
+
+
+def read_chunks(data, sources):
+    """(source, chunk) for every chunk of the corpus files, source by source, in file order."""
+    for source in sources:
+        with open(os.path.join(data, "processed", "corpus", f"{source}.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    yield source, json.loads(line)
+
+
 LEAK_WORDS = 12
 WORDS = re.compile(r"\w+")
 
@@ -289,13 +320,11 @@ def check_leakage(data, splits, sources, n=LEAK_WORDS):
             for key in keys:
                 index.setdefault(key, []).append(q["id"])
     found = {qid: {} for qid in ids}                      # question id -> {source: matched run starts}
-    for source in sources:
-        with open(os.path.join(data, "processed", "corpus", f"{source}.jsonl"), encoding="utf-8") as f:
-            for line in f:
-                words = WORDS.findall(json.loads(line)["text"].lower())
-                for i in range(len(words) - n + 1):
-                    for qid in index.get(tuple(words[i:i + n]), ()):
-                        found[qid].setdefault(source, set()).add(tuple(words[i:i + n]))
+    for source, chunk in read_chunks(data, sources):
+        words = WORDS.findall(chunk["text"].lower())
+        for i in range(len(words) - n + 1):
+            for qid in index.get(tuple(words[i:i + n]), ()):
+                found[qid].setdefault(source, set()).add(tuple(words[i:i + n]))
     facts = {}
     for split in splits:
         mine = [qid for qid in ids if ids[qid] == split]
@@ -345,12 +374,6 @@ def build_corpus_main(argv=None):
     write_jsonl(out, chunks)
     facts.update({"file": f"processed/corpus/{a.source}.jsonl", "sha256": file_sha256(out),
                   "ids_unique": len({c["id"] for c in chunks}) == len(chunks)})
-    report_path = os.path.join(a.data, "processed", "corpus", "report.json")
-    report = {}
-    if os.path.isfile(report_path):
-        with open(report_path, encoding="utf-8") as f:
-            report = json.load(f)
-    report[a.source] = facts
-    write_json(report_path, report)
+    update_json(os.path.join(a.data, "processed", "corpus", "report.json"), a.source, facts)
     log.info(f"{a.source}: {len(chunks)} chunks -> {out}")
     return 0
