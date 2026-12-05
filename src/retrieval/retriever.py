@@ -1,6 +1,6 @@
 """Search over the corpus index: the top chunks for a question, by BM25 (words), MedCPT or BGE (meaning), or a fusion of them.
 
-  python -m src.main retrieve --method <method> [--split validation|train] [--k 10] [--limit N]
+  python -m src.main retrieve --method <method> [--split validation|train|test] [--k 10] [--limit N]
   <method>: bm25 | medcpt | bge, or a fusion "medcpt+bge.rank", "bm25+medcpt+bge.score" (components in the order bm25, medcpt, bge)
 
   data/processed/retrieval/<method>/<split>.jsonl   per question: id and its hits [{id, score}] best first   (git-ignored)
@@ -12,8 +12,8 @@ over the components of 1 / (60 + its rank in that component's top 100); "score" 
 to 0..1 (min-max, a list with equal scores gives 1), a chunk missing from a component's top 100 gets 0 there, and the scaled scores
 are added. Ties go to the smaller chunk id.
 
-The query is the question text alone (as MedRAG's code does; the options are not searched). Only train and validation can be
-searched here: the locked test split is never used to make a choice. Before a search, the index files are checked against the
+The query is the question text alone (as MedRAG's code does; the options are not searched). Every choice is made on train and
+validation; the locked test split is searched whole (no --limit), once, only for the retrieval setup already chosen. Before a search, the index files are checked against the
 SHA-256 values of data/processed/index/report.json, so a search always uses the committed index.
 
 BM25 (Robertson and Zaragoza 2009): score(q, d) = sum over the distinct query terms t of idf(t) * tf * (k1 + 1) / (tf + k1 * (1 - b +
@@ -35,7 +35,7 @@ from src.retrieval.indexer import check_arrays, tokenize
 from src.utils import file_sha256, get_logger, read_jsonl, write_json, write_jsonl
 
 QUERY_ENCODERS = {"medcpt": lambda: MedCPT("query"), "bge": lambda: DenseEncoder("bge", "query")}
-SPLITS = ("validation", "train")
+SPLITS = ("validation", "train", "test")
 COMPONENTS = ("bm25", "medcpt", "bge")          # the single searches, in the order a fusion name lists them
 FUSIONS, POOL, RRF_K = ("rank", "score"), 100, 60
 
@@ -221,7 +221,7 @@ def retrieve_main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m src.main retrieve", description="Top chunks per question by BM25, MedCPT, BGE or a "
                                  "fusion of them (data/processed/retrieval/<method>/<split>.jsonl); free, no model call.")
     ap.add_argument("--method", required=True, help="bm25, medcpt, bge, or a fusion such as medcpt+bge.rank or bm25+medcpt+bge.score")
-    ap.add_argument("--split", default="validation", choices=SPLITS, help="the test split is never searched here")
+    ap.add_argument("--split", default="validation", choices=SPLITS, help="validation (default) for every choice; test is searched whole, once, for the frozen retrieval setup")
     ap.add_argument("--k", type=int, default=10, help="chunks kept per question (default 10; the components of a fusion need 100)")
     ap.add_argument("--limit", type=int, help="only the first N questions (a quick check; the files then say so)")
     ap.add_argument("--batch-size", type=int, default=32, help="medcpt, bge: questions encoded together")
@@ -229,6 +229,8 @@ def retrieve_main(argv=None):
     a = ap.parse_args(argv)
     if a.k < 1 or (a.limit is not None and a.limit < 1) or a.batch_size < 1:
         raise SystemExit("--k, --limit and --batch-size must be at least 1")
+    if a.split == "test" and a.limit is not None:
+        raise SystemExit("--limit is not for the test split: it is searched whole, once")
     components, mode = parse_method(a.method)
     log = get_logger("retrieve")
     questions = load_questions(a.data, "medqa", a.split)[:a.limit]

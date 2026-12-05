@@ -564,7 +564,7 @@ class SearchCommandTests(unittest.TestCase):
             retriever.Bm25(folder)
         self.assertTrue([h for h in opened if h.mode == "rb"] and all(h.closed for h in opened))
 
-    def test_retrieve_writes_the_hits_and_what_they_are_made_from_and_never_searches_the_test_split(self):
+    def test_retrieve_writes_the_hits_and_what_they_are_made_from_and_searches_the_test_split_only_whole(self):
         self.bm25()
         retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "3"])
         ids = [c["id"] for source in indexer.SOURCES for c in BM25_CORPUS[source]]
@@ -580,10 +580,12 @@ class SearchCommandTests(unittest.TestCase):
                          (3, "validation", None, file_sha256(os.path.join(self.d, "processed", "medqa", "validation.jsonl"))))
         retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--limit", "2", "--split", "train"])
         self.assertEqual(len(self.retrieved("bm25", "train")), 2)
-        write_questions(self.d, "medqa", QUESTIONS, "test")                      # the file is there; the command still refuses it
-        with self.assertRaises(SystemExit):
-            retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--split", "test"])
+        write_questions(self.d, "medqa", QUESTIONS, "test")
+        with self.assertRaises(SystemExit):                                      # the test split is searched whole, never in part
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--split", "test", "--limit", "2"])
         self.assertFalse(os.path.exists(os.path.join(self.d, "processed", "retrieval", "bm25", "test.jsonl")))
+        retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--split", "test", "--k", "3"])
+        self.assertEqual([h["id"] for h in self.retrieved("bm25", "test")], [q["id"] for q in QUESTIONS])
 
     def test_a_search_needs_the_committed_index_files_unchanged(self):
         with self.assertRaises(SystemExit):
@@ -779,6 +781,43 @@ class BaselineRagCommandTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.command("--k", "2")                                                           # no --allow-paid
         self.assertFalse(os.path.exists(os.path.join(self.d, "results", "experiments.jsonl")))
+
+    def test_the_test_split_runs_only_a_frozen_configuration_once_and_a_dry_run_never_shows_its_questions(self):
+        write_questions(self.d, "medqa", [{**q, "question": f"Secret test question {i} aspirin"} for i, q in enumerate(QUESTIONS)], "test")
+        results = os.path.join(self.d, "results")
+        with self.assertRaises(SystemExit):                                                    # not searched yet
+            self.command("--split", "test", "--k", "2", "--dry-run")
+        self.retrieve("--k", "3", "--split", "test")
+        logging.disable(logging.NOTSET)
+        try:
+            with self.assertLogs("baseline-rag", "INFO") as logs:
+                self.command("--split", "test", "--k", "2", "--dry-run")
+        finally:
+            logging.disable(logging.INFO)
+        text = "\n".join(logs.output)
+        self.assertNotIn("Secret test question", text)
+        self.assertNotIn("[1]", text)                                                          # no prompt is shown
+        frozen = text.split("config_sha256 ")[1].split()[0]
+        with self.assertRaises(SystemExit):
+            self.command("--split", "test", "--k", "2", "--limit", "2", "--dry-run")           # a limit is for validation only
+        with self.assertRaises(SystemExit):                                                    # no frozen protocol yet
+            self.command("--split", "test", "--k", "2", "--allow-paid")
+        write_json(os.path.join(results, "final_protocol.json"), {"runs": [{"config_sha256": "0" * 64}]})
+        with self.assertRaises(SystemExit):                                                    # this configuration is not frozen
+            self.command("--split", "test", "--k", "2", "--allow-paid")
+        self.assertEqual(self.sent, [])
+        write_json(os.path.join(results, "final_protocol.json"), {"runs": [{"config_sha256": frozen}]})
+        with self.assertRaises(SystemExit):                                                    # another k is another configuration
+            self.command("--split", "test", "--k", "3", "--allow-paid")
+        self.command("--split", "test", "--k", "2", "--allow-paid")
+        self.assertEqual(len(self.sent), 6)
+        with self.assertRaises(SystemExit):                                                    # a completed test run is never repeated
+            self.command("--split", "test", "--k", "2", "--allow-paid")
+        self.assertEqual(len(self.sent), 6)
+        folder = os.path.join(results, "baseline_rag", "medqa", "test", "llama-3.1-8b-instruct__bm25-k2")
+        self.assertEqual(len(read_jsonl(os.path.join(folder, "predictions.jsonl"))), 6)
+        self.assertEqual([(r["split"], r["status"], r["config_sha256"]) for r in read_jsonl(os.path.join(results, "experiments.jsonl"))],
+                         [("test", "complete", frozen)])
 
     def test_a_run_saves_each_answer_with_its_chunks_in_a_folder_named_by_model_method_and_k_and_is_recorded(self):
         self.command("--k", "2", "--allow-paid")
