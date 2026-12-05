@@ -1,5 +1,11 @@
 """The answering models and their client (OpenRouter's chat API; plain Python, no package needed).
 
+The models of this study (agreed by the researcher, 2026-12-03): one per family, all open-weight and low-cost on OpenRouter:
+  llama-3.1-8b-instruct          Meta; the cheap reader used to choose the retrieval method; closest to the paper's Llama-3-8B
+  mistral-small-3.2-24b-instruct Mistral AI; the Mistral representative
+Each model is pinned to one host endpoint ("route", with no fallback), so that every answer of a run comes from the same host
+and precision. The researcher chose fp8 hosts with seed support for all three (2026-12-04: "Yes, fp8 for all three"), from her `python -m src.main models --endpoints` listing of 2026-12-04.
+
 The base paper (RAG², Sohn et al., NAACL 2025, Table 2) uses Llama-3-8B-Instruct, Meerkat-7B and GPT-4o as backbones. OpenRouter
 no longer lists Llama-3-8B-Instruct (checked 2026-12-03), so the hosted open model here is Llama-3.1-8B-Instruct, the same
 family and size in a newer version (not in the paper: a reported deviation). The paper's own Llama-3-8B-Instruct is run separately
@@ -18,9 +24,11 @@ from src.utils import get_logger
 CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 MODELS_URL = "https://openrouter.ai/api/v1/models"
 MODELS = {
-    # Whichever host OpenRouter picks answers (recorded in every answer as served_by); "route": [...] would pin one.
-    # Listed price on 2026-12-03 (her laptop): $0.05 in, $0.08 out per million tokens.
-    "llama-3.1-8b-instruct": {"id": "meta-llama/llama-3.1-8b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 1024},
+    # Pinned endpoints and their prices per million tokens in / out (her listing, 2026-12-04); the host is also recorded per answer.
+    "llama-3.1-8b-instruct": {"id": "meta-llama/llama-3.1-8b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 1024,
+                              "route": ["deepinfra/fp8"]},                                # $0.02 / $0.04
+    "mistral-small-3.2-24b-instruct": {"id": "mistralai/mistral-small-3.2-24b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 1024,
+                                       "route": ["deepinfra/fp8/flex"]},                  # $0.06 / $0.16
 }
 KEY_NAME = "OPENROUTER_API_KEY"
 RETRY_CODES = {408, 409, 429, 500, 502, 503, 504, 529}
@@ -122,10 +130,20 @@ def search_rows(listing, text):
             for m in sorted(found, key=lambda m: m["id"])]
 
 
+def endpoint_rows(reply):
+    """One row per host of a model from OpenRouter's endpoint listing: host, its exact endpoint tag (what a route pins), precision,
+    price per million tokens, context, and whether the host takes a seed."""
+    return [{"provider": e.get("provider_name"), "tag": e.get("tag"), "quantization": e.get("quantization"), "usd_per_million_in": per_million(e, "prompt"),
+             "usd_per_million_out": per_million(e, "completion"), "context": e.get("context_length"),
+             "seed": "seed" in (e.get("supported_parameters") or [])}
+            for e in ((reply.get("data") or {}).get("endpoints") or [])]
+
+
 def models_main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m src.main models", description="Price and availability of the answering models "
                                  "on OpenRouter (a free, public listing: no key, no credit).")
     ap.add_argument("--search", default=None, help="also list every model whose id or name contains this text, e.g. llama-3")
+    ap.add_argument("--endpoints", action="store_true", help="also list the hosts of each model: precision, price, seed support")
     a = ap.parse_args(argv)
     log = get_logger("models")
     with urllib.request.urlopen(MODELS_URL, timeout=60) as r:
@@ -138,6 +156,12 @@ def models_main(argv=None):
                      f"context {row['context']}")
     for row in model_rows(listing):
         state = "available" if row["found"] else "NOT FOUND on OpenRouter"
-        log.info(f"{row['model']:22s} {row['id']:34s} {state}; $ per million tokens in {row['usd_per_million_in']}, "
+        log.info(f"{row['model']:30s} {row['id']:42s} {state}; $ per million tokens in {row['usd_per_million_in']}, "
                  f"out {row['usd_per_million_out']}; context {row['context']}")
+        if a.endpoints and row["found"]:
+            with urllib.request.urlopen(f"{MODELS_URL}/{row['id']}/endpoints", timeout=60) as r:
+                for e in endpoint_rows(json.loads(r.read().decode("utf-8"))):
+                    log.info(f"    host {str(e['provider']):18s} tag {str(e['tag']):22s} precision {str(e['quantization']):8s} "
+                             f"$ in {e['usd_per_million_in']}, "
+                             f"out {e['usd_per_million_out']}; context {e['context']}; seed {'yes' if e['seed'] else 'no'}")
     return 0

@@ -9,8 +9,11 @@ __pycache__/
 .env.*
 
 # Raw downloads in data/raw/ (checked by their SHA-256; the processed question files are committed), the corpus chunks (rebuilt by
-# build-corpus and checked by data/processed/corpus/report.json), zip files and logs
+# build-corpus and checked by data/processed/corpus/report.json), the index files (rebuilt by build-index and checked by
+# data/processed/index/report.json), zip files and logs
 /data/raw/
 /data/processed/corpus/*.jsonl
+/data/processed/index/*/
+/data/processed/retrieval/
 *.zip
 *.log

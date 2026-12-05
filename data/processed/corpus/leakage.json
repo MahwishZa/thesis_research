@@ -1,0 +1,81 @@
+{
+  "rule": "a question is flagged when 12 consecutive lower-case words of its text also occur in a corpus chunk",
+  "words": 12,
+  "corpus": {
+    "textbooks": "feb16ec47eeeafa5ed5780ef83914a9da4501e70d3e2d6bd9d0dc75ceed219db",
+    "cpg": "7b413c9c0f107182c08f483a86a358c8ec01dd8331cac44c74fb8a76cd32b3d7",
+    "pubmed": "6be8a75fb1d33b4763204200d980cfb32947f50b41fa663fd056a7d7c48a461a"
+  },
+  "question_files": {
+    "train": "af4af324498f2851fba656928a74f37b90aa9decacc70fd239e0ce459e76b0e9",
+    "validation": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "test": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2"
+  },
+  "splits": {
+    "train": {
+      "questions": 10178,
+      "shorter_than_12_words": 3,
+      "with_a_shared_run": 27,
+      "with_half_of_their_runs_shared": 0,
+      "by_source": {
+        "textbooks": 16,
+        "cpg": 5,
+        "pubmed": 7
+      },
+      "first_ids_with_a_shared_run": [
+        "medqa-train-00060",
+        "medqa-train-00323",
+        "medqa-train-01236",
+        "medqa-train-01289",
+        "medqa-train-01544",
+        "medqa-train-01911",
+        "medqa-train-02897",
+        "medqa-train-03085",
+        "medqa-train-03494",
+        "medqa-train-04374",
+        "medqa-train-04445",
+        "medqa-train-04454",
+        "medqa-train-04644",
+        "medqa-train-04810",
+        "medqa-train-04921",
+        "medqa-train-05243",
+        "medqa-train-05337",
+        "medqa-train-05392",
+        "medqa-train-05427",
+        "medqa-train-05518"
+      ],
+      "first_ids_with_half_shared": []
+    },
+    "validation": {
+      "questions": 1272,
+      "shorter_than_12_words": 0,
+      "with_a_shared_run": 1,
+      "with_half_of_their_runs_shared": 0,
+      "by_source": {
+        "textbooks": 0,
+        "cpg": 0,
+        "pubmed": 1
+      },
+      "first_ids_with_a_shared_run": [
+        "medqa-validation-01124"
+      ],
+      "first_ids_with_half_shared": []
+    },
+    "test": {
+      "questions": 1273,
+      "shorter_than_12_words": 1,
+      "with_a_shared_run": 2,
+      "with_half_of_their_runs_shared": 0,
+      "by_source": {
+        "textbooks": 1,
+        "cpg": 1,
+        "pubmed": 0
+      },
+      "first_ids_with_a_shared_run": [
+        "medqa-test-00358",
+        "medqa-test-01055"
+      ],
+      "first_ids_with_half_shared": []
+    }
+  }
+}

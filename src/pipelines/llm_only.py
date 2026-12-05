@@ -5,14 +5,20 @@ Prompt: the chain-of-thought prompt of the base paper (RAG², Sohn et al., NAACL
 word, with the question and its options in place of [initial_query]. The paper gives no answer format, so one line is added at
 the end that asks for a last line "Answer: <letter>"; it is the only change, and it lets one rule read every answer.
 
-Command: python -m src.main llm-only --model llama-3.1-8b-instruct --dataset medqa --allow-paid
-Results: results/llm_only/<dataset>/<model>/ with predictions.jsonl (every answer) and run.json (settings, progress)."""
+Command: python -m src.main llm-only --model llama-3.1-8b-instruct --split validation --allow-paid
+Results: results/llm_only/<dataset>/<split>/<model>/ with predictions.jsonl (every answer) and run.json (settings, progress).
+
+Evaluation protocol (approved by the researcher, 2026-12-03): every choice is made on the validation split; the test split is
+locked. A test run needs its exact configuration fingerprint (config_sha256 of its settings, shown by --dry-run) listed in
+results/final_protocol.json, and a completed test run is never run again (a stopped one resumes). Every run, complete or stopped,
+is appended to results/experiments.jsonl, so every result can be reported, not only the good ones."""
 import argparse
 import datetime
 import hashlib
 import json
 import os
 import re
+import subprocess
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
@@ -56,7 +62,52 @@ def parse_answer(text, letters):
     return None
 
 
-def run(questions, ask, out_dir, settings, workers=1, log=None):
+def config_sha256(settings):
+    """The fingerprint of a run's configuration (its settings, keys sorted)."""
+    return hashlib.sha256(json.dumps(settings, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def code_commit():
+    """The Git commit of the code (with "+changes" when files differ from it), or None outside a Git checkout."""
+    try:
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True).stdout.strip()
+        return commit + ("+changes" if dirty else "")
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def check_test_lock(results, settings, out_dir):
+    """Stops a test-split run unless its configuration is frozen in results/final_protocol.json and it has not been completed."""
+    path = os.path.join(results, "final_protocol.json")
+    if not os.path.isfile(path):
+        raise SystemExit("the test split is locked: freeze the final configurations in results/final_protocol.json first "
+                         "(their config_sha256 values come from --dry-run)")
+    with open(path, encoding="utf-8") as f:
+        frozen = {r.get("config_sha256") for r in json.load(f).get("runs", [])}
+    if config_sha256(settings) not in frozen:
+        raise SystemExit(f"the test split is locked: config {config_sha256(settings)[:12]}... is not in {path}")
+    info = os.path.join(out_dir, "run.json")
+    if os.path.isfile(info):
+        with open(info, encoding="utf-8") as f:
+            if json.load(f).get("status") == "complete":
+                raise SystemExit(f"{out_dir}: this test run is complete; a test run is done once")
+
+
+def record_run(registry, settings, out_dir, status, answered, total):
+    """Appends one line for this run to the experiment record (results/experiments.jsonl)."""
+    if not registry:
+        return
+    entry = {"time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "system": settings.get("system"),
+             "dataset": settings.get("dataset"), "split": settings.get("split"), "model": settings.get("model"),
+             "config_sha256": config_sha256(settings), "folder": out_dir.replace("\\", "/"), "status": status, "answered": answered,
+             "of": total, "code_commit": code_commit()}
+    os.makedirs(os.path.dirname(os.path.abspath(registry)), exist_ok=True)
+    with open(registry, "a", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None):
     """Asks every question not yet answered in out_dir/predictions.jsonl. `ask(text)` returns the reply dict of src.models.model.
     Returns the number of answers now saved. An API error stops the run after the answers already on their way are saved."""
     log = log or get_logger("run")
@@ -114,21 +165,24 @@ def run(questions, ask, out_dir, settings, workers=1, log=None):
     finally:
         complete = len(done) == len(questions)
         write_json(info_path, {"settings": settings, "status": "complete" if complete else "stopped", "answered": len(done),
-                               "of": len(questions)})
+                               "of": len(questions), "config_sha256": config_sha256(settings), "code_commit": code_commit()})
+        record_run(registry, settings, out_dir, "complete" if complete else "stopped", len(done), len(questions))
     if failure:
         raise SystemExit(f"stopped after {len(done)}/{len(questions)}: {failure}; run the same command again to continue")
     return len(done)
 
 
-def run_folder(results, system, dataset, model):
-    return os.path.join(results, system, dataset, model)
+def run_folder(results, system, dataset, split, model):
+    return os.path.join(results, system, dataset, split, model)
 
 
 def llm_only_main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m src.main llm-only", description="The closed-book system: one model answers every "
                                  "question of one set with the base paper's prompt.")
     ap.add_argument("--model", required=True, choices=sorted(MODELS))
-    ap.add_argument("--dataset", default="medqa", choices=sorted(DATASETS), help="the evaluated set (default: medqa, its test split)")
+    ap.add_argument("--dataset", default="medqa", choices=sorted(DATASETS))
+    ap.add_argument("--split", default="validation", choices=["validation", "test"],
+                    help="validation for every choice (default); test only for configurations frozen in results/final_protocol.json")
     ap.add_argument("--workers", type=int, default=1, help="questions asked at the same time (default 1)")
     ap.add_argument("--allow-paid", action="store_true", help="allow the calls, which cost credit")
     ap.add_argument("--dry-run", action="store_true", help="print the first two prompts; no call, no key needed")
@@ -137,19 +191,25 @@ def llm_only_main(argv=None):
     ap.add_argument("--env-file", default=".env")
     a = ap.parse_args(argv)
     log = get_logger("llm-only")
-    questions = load_questions(a.data, a.dataset)
+    questions = load_questions(a.data, a.dataset, a.split)
+    qpath = question_file(a.data, a.dataset, a.split)
+    settings = {"system": "llm_only", "dataset": a.dataset, "split": a.split, "questions": qpath.replace("\\", "/"),
+                "questions_sha256": text_sha256(qpath), "model": a.model, "model_settings": MODELS[a.model], "prompt": PROMPT_NAME,
+                "prompt_sha256": prompt_sha256()}
+    out_dir = run_folder(a.results, "llm_only", a.dataset, a.split, a.model)
     if a.dry_run:
-        for q in questions[:2]:
-            log.info(f"--- {q['id']}\n{llm_only_prompt(q)}")
+        log.info(f"config_sha256 {config_sha256(settings)} ({a.split} split, {len(questions)} questions, {a.model})")
+        if a.split != "test":                       # test questions are never shown before the final run
+            for q in questions[:2]:
+                log.info(f"--- {q['id']}\n{llm_only_prompt(q)}")
         return 0
+    if a.split == "test":
+        check_test_lock(a.results, settings, out_dir)
     if not a.allow_paid:
         raise SystemExit(f"{a.model} costs credit. Nothing was sent. Add --allow-paid only if you mean to pay.")
     unusable = load_env(a.env_file)
     if unusable:
         log.warning(f"{a.env_file}: lines {unusable} are not NAME=value and were skipped")
-    qpath = question_file(a.data, a.dataset)
-    settings = {"system": "llm_only", "dataset": a.dataset, "questions": qpath.replace("\\", "/"), "questions_sha256": text_sha256(qpath),
-                "model": a.model, "model_settings": MODELS[a.model], "prompt": PROMPT_NAME, "prompt_sha256": prompt_sha256()}
     client = Client(a.model, log)
-    run(questions, client.ask, run_folder(a.results, "llm_only", a.dataset, a.model), settings, workers=a.workers, log=log)
+    run(questions, client.ask, out_dir, settings, workers=a.workers, log=log, registry=os.path.join(a.results, "experiments.jsonl"))
     return 0

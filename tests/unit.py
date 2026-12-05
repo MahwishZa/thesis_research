@@ -1,7 +1,13 @@
 """Unit tests: each function on small hand-made inputs, no network, no key, no credit."""
+import gc
+import gzip
+import importlib.util
 import io
 import json
 import os
+import re
+import struct
+import tarfile
 import tempfile
 import unittest
 import urllib.error
@@ -12,7 +18,8 @@ from src.data import preprocessing
 from src.evaluation import evaluate, metrics
 from src.models import model
 from src.pipelines import llm_only
-from src.retrieval import corpus
+from src.models import embeddings
+from src.retrieval import corpus, indexer, retriever
 from src import utils
 from src.utils import read_jsonl, text_sha256, write_text
 
@@ -91,29 +98,132 @@ class MedqaTests(unittest.TestCase):
             preprocessing.build_medqa({**raw, "test": [medqa_row("T1"), medqa_row("T2", "E")]})
 
 class CorpusTests(unittest.TestCase):
-    def test_windows_of_128_words_start_every_96_words_and_cover_every_word(self):
-        self.assertEqual(corpus.windows(0), [])
-        self.assertEqual(corpus.windows(10), [(0, 10)])
-        self.assertEqual(corpus.windows(128), [(0, 128)])
-        self.assertEqual(corpus.windows(129), [(0, 128), (96, 129)])
-        self.assertEqual(corpus.windows(300), [(0, 128), (96, 224), (192, 300)])
-        for n in (1, 127, 128, 129, 1000, 1057):
-            with self.subTest(n=n):
-                spans = corpus.windows(n)
-                self.assertEqual((spans[0][0], spans[-1][1]), (0, n))
-                self.assertTrue(all(b[0] == a[0] + 96 and a[1] - b[0] == 32 for a, b in zip(spans, spans[1:])))
+    def test_recursive_chunks_stay_within_the_limit_keep_every_word_and_overlap_by_whole_pieces(self):
+        text = ("Melanoma is a tumour of melanocytes. It occurs on the trunk of men. It occurs on the legs of women. "
+                "Early excision is the treatment.")
+        parts = corpus.chunk_recursive(text, max_words=14, overlap_words=7)
+        self.assertTrue(all(len(p.split()) <= 14 for p in parts))
+        self.assertEqual(set(" ".join(parts).split()), set(text.split()))
+        self.assertTrue(parts[0].split(".")[-2].strip() in parts[1])                  # the last sentence of one chunk starts the next
+        self.assertEqual(corpus.chunk_recursive(text, max_words=14, overlap_words=0)[1],
+                         "It occurs on the legs of women. Early excision is the treatment.")
+
+    def test_the_text_is_cut_at_the_coarsest_boundary_first_and_a_long_run_of_words_last(self):
+        two = "First paragraph with some words here.\n\nSecond paragraph with some other words."
+        self.assertEqual(corpus.split_recursive(two, 8), ["First paragraph with some words here.", "Second paragraph with some other words."])
+        clause = "A long sentence, with a clause; and another clause: and a last part of it all"
+        self.assertEqual(corpus.split_recursive(clause, 7), ["A long sentence, with a clause;", "and another clause:", "and a last part of it all"])
+        self.assertEqual(corpus.split_recursive("one two three four five", 2), ["one", "two", "three", "four", "five"])
+
+    def test_short_paragraphs_are_merged_and_a_long_text_without_boundaries_is_cut_by_words_with_overlap(self):
+        self.assertEqual(corpus.chunk_recursive("Definition.\n\nMelanoma is a tumour.\n\nTreatment is excision.", 128, 32),
+                         ["Definition. Melanoma is a tumour. Treatment is excision."])
+        words = [f"w{i}" for i in range(300)]
+        parts = corpus.chunk_recursive(" ".join(words), 128, 32)
+        self.assertEqual([len(p.split()) for p in parts], [128, 128, 108])
+        self.assertEqual(parts[1].split()[:32], parts[0].split()[-32:])
+        self.assertEqual(corpus.chunk_recursive("  \n\n "), [])
+
+    def test_a_document_keeps_its_paragraph_breaks_until_it_is_cut(self):
+        one, two = " ".join(f"a{i}" for i in range(100)), " ".join(f"b{i}" for i in range(100))
+        chunks = corpus.Chunks("x")
+        self.assertEqual(chunks.add_document("d", f"  {one}\r\n\r\n\r\n{two} "), 200)
+        self.assertEqual([c["text"] for c in chunks.items], [one, two])            # two paragraphs, cut between them
 
     def test_books_are_cleaned_chunked_with_their_metadata_and_repeated_chunks_counted(self):
-        text = " ".join(f"w{i}" for i in range(200))
-        chunks, facts = corpus.chunk_books([{"doc_id": "b1", "title": "Book", "text": "  " + text.replace(" ", "\n ", 3)},
-                                            {"doc_id": "b2", "title": "Copy", "text": " ".join(f"w{i}" for i in range(128))},
+        text = "Chapter one.\n\n" + " ".join(f"w{i}" for i in range(200))
+        chunks, facts = corpus.chunk_books([{"doc_id": "b1", "title": "Book", "text": "  " + text},
+                                            {"doc_id": "b2", "title": "Copy", "text": "Chapter one.\n\n" + " ".join(f"w{i}" for i in range(200))},
                                             {"doc_id": "b3", "title": "Empty", "text": " \u200b "}])
         self.assertEqual([c["id"] for c in chunks], ["textbook-b1-00000", "textbook-b1-00001"])
-        self.assertEqual({k: chunks[1][k] for k in ("doc_id", "title", "chunk", "word_start", "word_end", "words")},
-                         {"doc_id": "b1", "title": "Book", "chunk": 1, "word_start": 96, "word_end": 200, "words": 104})
-        self.assertTrue(chunks[0]["text"].startswith("w0 w1 w2 w3 w4"))
-        self.assertEqual(facts["b2"], {"title": "Copy", "words": 128, "chunks": 0, "repeated_chunks_removed": 1})
+        self.assertEqual({k: chunks[0][k] for k in ("source", "doc_id", "title", "chunk", "words")},
+                         {"source": "textbook", "doc_id": "b1", "title": "Book", "chunk": 0, "words": 128})
+        self.assertTrue(chunks[0]["text"].startswith("Chapter one. w0 w1"))       # the short heading joins the words that follow
+        self.assertEqual((chunks[1]["text"].split()[0], chunks[1]["words"]), ("w94", 106))   # 32 words of overlap, then the rest
+        self.assertEqual(facts["b2"], {"title": "Copy", "words": 202, "chunks": 0, "repeated_chunks_removed": 2})
         self.assertEqual(facts["b3"]["words"], 0)
+
+
+def selfbiorag_archive(path, articles, embedding=b"\x00" * 64, folder="CPG_128/Articles/"):
+    """A small archive in a Self-BioRAG layout: <folder><name>.json (lists of chunks; Articles/ as in PubMed_128, the top folder
+    as CPG_128_Total_Articles.json in CPG_128), a notebook and Embeddings/."""
+    with tarfile.open(path, "w:gz") as tar:
+        for name, data in [*((f"{folder}{k}.json", json.dumps(v).encode()) for k, v in articles.items()),
+                           ("CPG_128/CPG_encoder.ipynb", b'{"cells": []}'), ("CPG_128/Embeddings/emb_0.json", b"[1.5, 2.5]"),
+                           ("CPG_128/Embeddings/emb_0.npy", embedding)]:
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+
+PUBMED_XML = """<?xml version="1.0"?><PubmedArticleSet>
+<PubmedArticle><MedlineCitation><PMID>101</PMID><Article><Journal><Title>J Med</Title><JournalIssue><PubDate><Year>2025</Year></PubDate>
+</JournalIssue></Journal><ArticleTitle>Aspirin <i>and</i> pain.</ArticleTitle><Abstract><AbstractText Label="BACKGROUND">Pain is common.
+</AbstractText><AbstractText Label="RESULTS">Aspirin helped.</AbstractText></Abstract><Language>eng</Language><PublicationTypeList>
+<PublicationType>Journal Article</PublicationType></PublicationTypeList></Article><MeshHeadingList><MeshHeading><DescriptorName>Aspirin
+</DescriptorName></MeshHeading></MeshHeadingList></MedlineCitation></PubmedArticle>
+<PubmedArticle><MedlineCitation><PMID>102</PMID><Article><Journal><Title>J Two</Title><JournalIssue><PubDate><MedlineDate>2024 Jan-Feb
+</MedlineDate></PubDate></JournalIssue></Journal><ArticleTitle>No abstract here.</ArticleTitle><Language>fre</Language></Article>
+</MedlineCitation></PubmedArticle></PubmedArticleSet>"""
+
+
+class CorpusSourceTests(unittest.TestCase):
+    def test_a_resumed_download_continues_the_partial_file(self):
+        reply = mock.MagicMock()
+        reply.__enter__.return_value.status = 206
+        reply.__enter__.return_value.read.side_effect = [b"world", b""]
+        with tempfile.TemporaryDirectory() as d, mock.patch("urllib.request.urlopen", return_value=reply) as opened:
+            path = os.path.join(d, "big.tar.gz")
+            with open(path + ".part", "wb") as f:
+                f.write(b"hello ")
+            utils.fetch("https://example.invalid/big.tar.gz", path, resume=True)
+            self.assertEqual(opened.call_args[0][0].get_header("Range"), "bytes=6-")
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), b"hello world")
+            self.assertFalse(os.path.exists(path + ".part"))
+
+    def test_a_downloaded_file_is_reused_only_when_intact_and_a_pinned_hash_is_enforced(self):
+        def fake(url, path, resume=False):
+            calls.append(url)
+            with open(path, "wb") as f:
+                f.write(b"archive bytes")
+        calls, log = [], mock.MagicMock()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(utils, "fetch", fake):
+            path, entry = utils.url_download(d, "https://example.invalid/a.tar.gz", None, False, log)
+            self.assertEqual((os.path.basename(path), entry["sha256"], len(calls)), ("a.tar.gz", utils.file_sha256(path), 1))
+            utils.url_download(d, "https://example.invalid/a.tar.gz", entry["sha256"], False, log)
+            self.assertEqual(len(calls), 1)
+            with open(path, "ab") as f:
+                f.write(b"!")
+            utils.url_download(d, "https://example.invalid/a.tar.gz", None, False, log)
+            self.assertEqual(len(calls), 2)
+            with self.assertRaises(SystemExit):
+                utils.url_download(d, "https://example.invalid/a.tar.gz", "0" * 64, False, log)
+
+    def test_the_selfbiorag_reader_streams_the_article_chunks_and_lists_every_member(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "cpg.tar.gz")
+            selfbiorag_archive(path, {"CPG_0": ["First chunk.", "Second chunk."], "CPG_1": ["Third."]})
+            members = []
+            self.assertEqual(list(corpus.selfbiorag_articles(path, members)),
+                             [("CPG_0", 0, "First chunk."), ("CPG_0", 1, "Second chunk."), ("CPG_1", 0, "Third.")])
+            self.assertIn(("CPG_128/Embeddings/emb_0.npy", 64), members)
+            selfbiorag_archive(path, {"CPG_128_Total_Articles": ["Top-level piece."]}, folder="CPG_128/")   # the real CPG layout
+            self.assertEqual(list(corpus.selfbiorag_articles(path, [])), [("CPG_128_Total_Articles", 0, "Top-level piece.")])
+            selfbiorag_archive(path, {"CPG_0": [{"text": "a dict, not a string"}]})
+            with self.assertRaises(SystemExit):
+                list(corpus.selfbiorag_articles(path, []))
+
+    def test_the_pubmed_reader_keeps_title_labelled_abstract_and_metadata(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "pubmed.xml.gz")
+            with gzip.open(path, "wb") as f:
+                f.write(PUBMED_XML.encode())
+            first, second = corpus.pubmed_articles(path)
+            self.assertEqual(first, {"pmid": "101", "title": "Aspirin and pain.", "abstract": "Background: Pain is common.\n\nResults: Aspirin helped.",
+                                     "journal": "J Med", "year": "2025", "language": "eng", "mesh": ["Aspirin"],
+                                     "publication_types": ["Journal Article"]})
+            self.assertEqual((second["abstract"], second["year"], second["mesh"]), ("", "2024", []))
 
 
 class PromptAndAnswerTests(unittest.TestCase):
@@ -202,7 +312,8 @@ class LlmTests(unittest.TestCase):
         body = model.chat_request(model.MODELS["llama-3.1-8b-instruct"], "hello")
         self.assertEqual(body["messages"], [{"role": "user", "content": "hello"}])
         self.assertEqual((body["model"], body["temperature"], body["seed"]), ("meta-llama/llama-3.1-8b-instruct", 0.0, 0))
-        self.assertNotIn("provider", body)
+        self.assertEqual(body["provider"], {"order": ["deepinfra/fp8"], "allow_fallbacks": False})
+        self.assertNotIn("provider", model.chat_request({k: v for k, v in model.MODELS["llama-3.1-8b-instruct"].items() if k != "route"}, "x"))
         pinned = model.chat_request({**model.MODELS["llama-3.1-8b-instruct"], "route": ["deepinfra"]}, "hello")
         self.assertEqual(pinned["provider"], {"order": ["deepinfra"], "allow_fallbacks": False})
 
@@ -241,6 +352,21 @@ class LlmTests(unittest.TestCase):
                          (0.05, 0.08))
         self.assertFalse(model.model_rows({"data": []})[0]["found"])
 
+    def test_the_three_agreed_models_are_listed_and_their_hosts_are_read(self):
+        self.assertEqual({n: c["id"] for n, c in model.MODELS.items()},
+                         {"llama-3.1-8b-instruct": "meta-llama/llama-3.1-8b-instruct",
+                          "mistral-small-3.2-24b-instruct": "mistralai/mistral-small-3.2-24b-instruct"})
+        self.assertEqual({n: c["route"] for n, c in model.MODELS.items()},                   # the fp8 hosts she chose
+                         {"llama-3.1-8b-instruct": ["deepinfra/fp8"], "mistral-small-3.2-24b-instruct": ["deepinfra/fp8/flex"]})
+        reply = {"data": {"id": "x", "endpoints": [
+            {"provider_name": "HostA", "tag": "hosta/bf16", "quantization": "bf16", "pricing": {"prompt": "0.0000001", "completion": "0.0000003"},
+             "context_length": 262144, "supported_parameters": ["temperature", "seed"]},
+            {"provider_name": "HostB", "quantization": "fp8", "pricing": {"prompt": "0.00000008"}, "supported_parameters": ["temperature"]}]}}
+        self.assertEqual(model.endpoint_rows(reply), [
+            {"provider": "HostA", "tag": "hosta/bf16", "quantization": "bf16", "usd_per_million_in": 0.1, "usd_per_million_out": 0.3, "context": 262144, "seed": True},
+            {"provider": "HostB", "tag": None, "quantization": "fp8", "usd_per_million_in": 0.08, "usd_per_million_out": None, "context": None, "seed": False}])
+        self.assertEqual(model.endpoint_rows({}), [])
+
     def test_the_search_lists_every_model_whose_id_or_name_matches_in_any_case(self):
         listing = {"data": [{"id": "meta-llama/llama-3.1-8b-instruct", "name": "Meta: Llama 3.1 8B Instruct", "pricing": {"prompt": "0.00000002"}},
                             {"id": "x/other", "name": "Llama-3 based model"}, {"id": "openai/gpt-4o", "name": "GPT-4o"}]}
@@ -264,8 +390,87 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual((r["correct"], r["accuracy"], r["invalid_answers"], r["refusals"], r["readable_answers"]), (1, 0.25, 2, 1, 2))
 
 
+class IndexTests(unittest.TestCase):
+    def test_the_npy_header_is_numpy_format_1_0_aligned_to_64_bytes_and_read_back(self):
+        for rows in (0, 7, 1_379_877):
+            header = indexer.npy_header(rows, 768)
+            self.assertEqual((len(header) % 64, header[:8], header[-1:]), (0, b"\x93NUMPY\x01\x00", b"\n"))
+            with tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "e.npy")
+                with open(path, "wb") as f:
+                    f.write(header)
+                self.assertEqual(indexer.npy_shape(path), ((rows, 768), "<f2", len(header)))
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed (it is on the researcher's laptop)")
+    def test_numpy_opens_the_file_with_its_shape_and_values(self):
+        import numpy
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "e.npy")
+            with open(path, "wb") as f:
+                f.write(indexer.npy_header(2, 3) + struct.pack("<6e", 1, 2, 3, -0.5, 0, 65504))
+            matrix = numpy.load(path, mmap_mode="r")
+            found = (matrix.shape, str(matrix.dtype), matrix.tolist())
+            del matrix                    # Windows cannot delete a folder while a file in it is still memory-mapped
+            gc.collect()
+        self.assertEqual(found, ((2, 3), "float16", [[1, 2, 3], [-0.5, 0, 65504]]))
+
+    def test_a_partly_written_last_row_is_cut_off_and_a_new_file_gets_the_header(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "e.npy")
+            self.assertEqual(indexer.rows_written(path, 4, 3), 0)
+            self.assertEqual(os.path.getsize(path), 128)
+            with open(path, "ab") as f:
+                f.write(struct.pack("<3e", 1, 2, 3) + b"\x00\x01\x02")
+            self.assertEqual(indexer.rows_written(path, 4, 3), 1)
+            self.assertEqual(os.path.getsize(path), 128 + 6)
+            with self.assertRaises(SystemExit):
+                indexer.rows_written(path, 5, 3)                                   # another shape: never resumed
+
+    def test_medcpt_gets_title_and_text_and_the_model_cards_limits(self):
+        self.assertEqual(embeddings.article_input({"title": "Aspirin", "text": "Pain."}), ["Aspirin", "Pain."])
+        self.assertEqual(embeddings.article_input({"title": None, "text": "Guideline."}), ["", "Guideline."])
+        commit = "a" * 40
+        for path in (f"/home/u/.cache/huggingface/hub/models--ncbi--MedCPT-Article-Encoder/snapshots/{commit}/config.json",
+                     f"C:\\Users\\u\\.cache\\huggingface\\hub\\models--x\\snapshots\\{commit}\\config.json"):
+            self.assertEqual(embeddings.revision_from_path(path), commit)
+        self.assertIsNone(embeddings.revision_from_path("/data/models/config.json"))
+        self.assertEqual((embeddings.MEDCPT["article"], embeddings.MEDCPT["max_tokens"], embeddings.MEDCPT["dim"]),
+                         ("ncbi/MedCPT-Article-Encoder", {"article": 512, "query": 64}, 768))
+
+
+class SearchTests(unittest.TestCase):
+    def test_bm25_tokens_are_lower_case_words_without_stop_words_and_without_stemming(self):
+        self.assertEqual(indexer.tokenize("The patient's HbA1c was 7.5% and NOT in the range; Fevers"),
+                         ["patient", "s", "hba1c", "7", "5", "range", "fevers"])
+        self.assertEqual(indexer.tokenize("the of and"), [])
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed here (it is on the researcher's laptop)")
+    def test_dense_search_gives_the_best_rows_by_inner_product_across_blocks_with_ties_to_the_lower_row(self):
+        import numpy
+        rows = [(1, 0, 0), (0, 1, 0), (2, 0, 0), (1, 1, 0), (2, 0, 0), (0, 0, 3), (2, 0, 0)]
+        queries = [(1, 0, 0), (0, 0, 1), (1, 1, 0)]
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "e.npy")
+            with open(path, "wb") as f:
+                f.write(indexer.npy_header(len(rows), 3) + b"".join(struct.pack("<3e", *r) for r in rows))
+            for block in (2, 3, 100):
+                with self.subTest(block=block):
+                    found, scores = retriever.dense_search(path, numpy.array(queries, numpy.float32), 3, block=block)
+                    for q, query in enumerate(queries):
+                        expected = sorted(((sum(a * b for a, b in zip(query, r)), -i) for i, r in enumerate(rows)), reverse=True)[:3]
+                        self.assertEqual(found[q].tolist(), [-i for _, i in expected])
+                        self.assertEqual(scores[q].tolist(), [s for s, _ in expected])
+            found, _ = retriever.dense_search(path, numpy.array(queries, numpy.float32), 20, block=3)
+            self.assertEqual(found.shape, (3, 7))                                   # fewer chunks than k: all of them
+
+
 class MainTests(unittest.TestCase):
     def test_help_and_an_unknown_command(self):
         with mock.patch("builtins.print"):
             self.assertEqual(main.main([]), 0)
             self.assertEqual(main.main(["no-such-command"]), 2)
+
+    def test_every_stage_has_its_command_and_the_help_lists_each(self):
+        commands = {"prepare-medqa", "build-corpus", "build-index", "check-leakage", "retrieve", "models", "llm-only", "evaluate", "compare"}
+        self.assertEqual(set(main.COMMANDS), commands)
+        self.assertTrue(all(re.search(rf"^\s*{c}\s", main.__doc__, re.M) for c in commands))      # 3.13 strips the docstring indentation

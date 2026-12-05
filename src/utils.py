@@ -67,24 +67,64 @@ def clean_text(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def fetch(url, path):
-    """Downloads `url` into `path` through a temporary file: a broken download leaves neither file behind."""
+def clean_lines(text):
+    """Like clean_text, but the line structure is kept for chunking: line breaks stay, spaces and tabs inside a line become one
+    space, lines are trimmed, and two or more line breaks in a row (a paragraph break) become one blank line.
+    " ".join(clean_lines(t).split()) == clean_text(t)."""
+    text = INVISIBLE.sub("", unicodedata.normalize("NFC", str(text))).replace("\r\n", "\n").replace("\r", "\n")
+    text = "".join(c if c.isprintable() or c.isspace() else " " for c in text)
+    lines = [re.sub(r"[^\S\n]+", " ", line).strip() for line in text.split("\n")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def fetch(url, path, resume=False):
+    """Downloads `url` into `path` through a temporary file. A broken download leaves no file behind, unless `resume` is set (for
+    large files): then the partial `.part` file is kept and the next call continues it where it stopped."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    tmp = path + ".tmp"
+    tmp = path + (".part" if resume else ".tmp")
+    done = os.path.getsize(tmp) if resume and os.path.exists(tmp) else 0
+    request = urllib.request.Request(url, headers={"Range": f"bytes={done}-"} if done else {})
     try:
-        with urllib.request.urlopen(url, timeout=300) as r, open(tmp, "wb") as f:
+        with urllib.request.urlopen(request, timeout=300) as r, open(tmp, "ab" if done and r.status == 206 else "wb") as f:
             while block := r.read(1 << 20):
                 f.write(block)
         os.replace(tmp, path)
     except BaseException:
-        if os.path.exists(tmp):
+        if not resume and os.path.exists(tmp):
             os.unlink(tmp)
         raise
 
 
-def http_json(url):
+def url_download(folder, url, pin, refresh, log):
+    """The local path of the file at `url`, kept untouched in `folder` and listed in its manifest.json (url, SHA-256, size, date).
+    A file already there is used when its SHA-256 matches the manifest; otherwise (or with refresh) it is downloaded (resumable).
+    A pinned SHA-256 (`pin`) is enforced: other bytes stop the command."""
+    name = url.rsplit("/", 1)[-1]
+    path, manifest_path = os.path.join(folder, name), os.path.join(folder, "manifest.json")
+    manifest = {"files": {}}
+    if os.path.isfile(manifest_path):
+        with open(manifest_path, encoding="utf-8") as f:
+            manifest = json.load(f)
+    entry = manifest["files"].get(name)
+    if refresh or not (entry and entry.get("url") == url and os.path.isfile(path) and file_sha256(path) == entry["sha256"]):
+        log.info(f"downloading {url}")
+        fetch(url, path, resume=True)
+        entry = {"url": url, "sha256": file_sha256(path), "bytes": os.path.getsize(path),
+                 "downloaded": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+        manifest["files"][name] = entry
+        write_json(manifest_path, manifest)
+    if pin and entry["sha256"] != pin:
+        raise SystemExit(f"{path}: SHA-256 {entry['sha256'][:12]}..., pinned {pin[:12]}...: nothing was written")
+    return path, entry
+
+
+def http_text(url):
     with urllib.request.urlopen(url, timeout=120) as r:
-        return json.loads(r.read().decode("utf-8"))
+        return r.read().decode("utf-8")
+
+
+def http_json(url):
+    return json.loads(http_text(url))
 
 
 def hf_download(folder, repo, config, revision, pick, keys, pins, refresh, log):

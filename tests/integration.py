@@ -1,8 +1,14 @@
 """Integration tests: the modules working together through the command functions, on temporary files (prepare and
 prepare-medqa and build-corpus -> raw files, processed files and reports, with the downloads replaced by local fakes; the llm-only command -> its guard against paid calls and its dry run; run folders -> evaluate and compare).
 No network, no key, no credit."""
+import gzip
+import hashlib
+import importlib.util
 import json
+import logging
+import math
 import os
+import struct
 import tempfile
 import unittest
 from unittest import mock
@@ -11,15 +17,18 @@ from src import utils
 from src.data import preprocessing
 from src.evaluation import evaluate
 from src.pipelines import llm_only
-from src.retrieval import corpus
+from src.models.embeddings import article_input
+from collections import Counter
+
+from src.retrieval import corpus, indexer, retriever
 from src.utils import file_sha256, read_jsonl, text_sha256, write_json
-from tests.unit import medqa_row
+from tests.unit import PUBMED_XML, medqa_row, selfbiorag_archive
 
 QUESTIONS = [{"id": f"q{i}", "dataset": "medqa", "question": f"Q{i}", "options": {"A": "x", "B": "y"}, "answer": "A"} for i in range(6)]
 
 
-def write_questions(folder, name, questions):
-    path = preprocessing.question_file(folder, name)
+def write_questions(folder, name, questions, split=None):
+    path = preprocessing.question_file(folder, name, split)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.writelines(json.dumps(q) + "\n" for q in questions)
@@ -29,11 +38,69 @@ def write_questions(folder, name, questions):
 class LlmOnlyCommandTests(unittest.TestCase):
     def test_a_paid_run_needs_allow_paid_and_a_dry_run_needs_no_key(self):
         with tempfile.TemporaryDirectory() as d:
-            write_questions(d, "medqa", QUESTIONS)
+            write_questions(d, "medqa", QUESTIONS, "validation")
             with self.assertRaises(SystemExit):
                 llm_only.llm_only_main(["--model", "llama-3.1-8b-instruct", "--data", d])
             with mock.patch.dict(os.environ, {}, clear=True):
                 self.assertEqual(llm_only.llm_only_main(["--model", "llama-3.1-8b-instruct", "--data", d, "--dry-run"]), 0)
+
+
+class FakeClient:
+    """Stands in for the paid model: answers A to every question."""
+    def __init__(self, name, log=None):
+        pass
+
+    def ask(self, text):
+        return {"text": "Reasoning.\nAnswer: A", "finish_reason": "stop", "served_by": "fake@host", "tokens_in": 10, "tokens_out": 5}
+
+
+class TestLockAndRecordTests(unittest.TestCase):
+    def command(self, d, *args):
+        with mock.patch.object(llm_only, "Client", FakeClient), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
+            return llm_only.llm_only_main(["--model", "llama-3.1-8b-instruct", "--data", d, "--results", os.path.join(d, "results"),
+                                           "--env-file", "no-such-file", *args])
+
+    def config(self, d, split):
+        logging.disable(logging.NOTSET)              # the test package silences INFO lines; this test reads them
+        try:
+            with self.assertLogs("llm-only", "INFO") as logs:
+                self.command(d, "--split", split, "--dry-run")
+        finally:
+            logging.disable(logging.INFO)
+        return logs.output[0].split("config_sha256 ")[1].split()[0], logs.output
+
+    def test_the_test_split_runs_only_a_frozen_configuration_and_only_once_and_every_run_is_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_questions(d, "medqa", QUESTIONS, "validation")
+            write_questions(d, "medqa", [{**q, "question": f"Secret test question {i}"} for i, q in enumerate(QUESTIONS)], "test")
+            self.command(d, "--split", "validation", "--allow-paid")
+            validation_run = os.path.join(d, "results", "llm_only", "medqa", "validation", "llama-3.1-8b-instruct")
+            self.assertEqual(evaluate.evaluate_folder(validation_run, d)["accuracy"], 1.0)   # read against the validation file
+            frozen, shown = self.config(d, "test")
+            self.assertFalse(any("Secret test question" in line for line in shown))     # a dry run never shows test questions
+            with self.assertRaises(SystemExit):                                         # no frozen protocol yet
+                self.command(d, "--split", "test", "--allow-paid")
+            write_json(os.path.join(d, "results", "final_protocol.json"), {"runs": [{"config_sha256": "0" * 64}]})
+            with self.assertRaises(SystemExit):                                         # this configuration is not frozen
+                self.command(d, "--split", "test", "--allow-paid")
+            write_json(os.path.join(d, "results", "final_protocol.json"), {"runs": [{"config_sha256": frozen}]})
+            self.command(d, "--split", "test", "--allow-paid")
+            with self.assertRaises(SystemExit):                                         # a completed test run is never repeated
+                self.command(d, "--split", "test", "--allow-paid")
+            record = read_jsonl(os.path.join(d, "results", "experiments.jsonl"))
+            self.assertEqual([(r["split"], r["status"], r["answered"]) for r in record], [("validation", "complete", 6), ("test", "complete", 6)])
+            self.assertEqual(record[1]["config_sha256"], frozen)
+            self.assertTrue(os.path.isfile(os.path.join(d, "results", "llm_only", "medqa", "test", "llama-3.1-8b-instruct", "run.json")))
+
+    def test_a_stopped_run_is_recorded_too(self):
+        with tempfile.TemporaryDirectory() as d:
+            registry = os.path.join(d, "experiments.jsonl")
+            def failing(text):
+                raise llm_only.ApiError("HTTP 402: no credit")
+            with self.assertRaises(SystemExit):
+                llm_only.run(QUESTIONS, failing, os.path.join(d, "run"), {"system": "llm_only", "dataset": "medqa", "split": "validation", "model": "m"},
+                             registry=registry)
+            self.assertEqual([(r["status"], r["answered"]) for r in read_jsonl(registry)], [("stopped", 0)])
 
 
 class EvaluateAndCompareTests(unittest.TestCase):
@@ -41,7 +108,7 @@ class EvaluateAndCompareTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             qs = [{"id": f"q{i}", "dataset": "medqa", "question": "Q", "options": {"A": "x", "B": "y"}, "answer": "A"} for i in range(4)]
             qpath = write_questions(d, "medqa", qs)
-            settings = {"system": "llm_only", "dataset": "medqa", "questions_sha256": text_sha256(qpath), "model": "m"}
+            settings = {"system": "llm_only", "dataset": "medqa", "split": "test", "questions_sha256": text_sha256(qpath), "model": "m"}
             runs = {}
             for name, preds in (("a", ["A", "A", "A", "B"]), ("b", ["B", "B", "A", "B"])):
                 folder = os.path.join(d, name)
@@ -172,9 +239,9 @@ class BuildCorpusTests(unittest.TestCase):
                 self.assertEqual(len(hub.downloads), 1)
                 self.assertTrue(hub.downloads[0].endswith(f"/resolve/{hub.REVISION}/corpus/train.jsonl"))
                 chunks = read_jsonl(os.path.join(d, "processed", "corpus", "textbooks.jsonl"))
-                self.assertEqual([(c["id"], c["word_start"], c["word_end"]) for c in chunks],
-                                 [("textbook-anatomy_gray-00000", 0, 128), ("textbook-anatomy_gray-00001", 96, 224),
-                                  ("textbook-anatomy_gray-00002", 192, 300)])
+                self.assertEqual([(c["id"], c["words"], c["text"].split()[0]) for c in chunks],
+                                 [("textbook-anatomy_gray-00000", 128, "a0"), ("textbook-anatomy_gray-00001", 128, "a96"),
+                                  ("textbook-anatomy_gray-00002", 108, "a192")])
                 with open(os.path.join(d, "processed", "corpus", "report.json"), encoding="utf-8") as f:
                     report = json.load(f)["textbooks"]
                 self.assertEqual((report["books"], report["chunks"], report["empty_books"], report["words_in_books"]), (2, 3, ["empty"], 300))
@@ -182,3 +249,403 @@ class BuildCorpusTests(unittest.TestCase):
                 self.assertEqual(report["source"]["revision"], hub.REVISION)
                 with mock.patch.object(corpus, "TEXTBOOKS_SHA256", {"textbooks": "0" * 64}), self.assertRaises(SystemExit):
                     corpus.build_corpus_main(["--data", d])
+
+
+class CorpusSourceBuildTests(unittest.TestCase):
+    def fake_fetch(self, url, path, resume=False):
+        self.downloads.append(url)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if url == corpus.CPG_URL:
+            selfbiorag_archive(path, {"CPG_0": ["Guideline one.", " Guideline  two. ", "Guideline one.", ""]})
+        else:
+            with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", filename="", mtime=0) as f:
+                f.write(PUBMED_XML.encode())
+
+    def md5_listing(self, url):
+        return f"MD5({url.rsplit('/', 1)[-1][:-4]})= {self.md5}\n"
+
+    def build(self, d, *args):
+        with mock.patch.object(utils, "fetch", self.fake_fetch), mock.patch.object(utils, "http_text", self.md5_listing), \
+                mock.patch.object(corpus, "CPG_SHA256", None):
+            return corpus.build_corpus_main(["--data", d, *args])
+
+    def test_cpg_and_pubmed_sections_join_the_report_and_keep_the_others(self):
+        self.downloads = []
+        with tempfile.TemporaryDirectory() as d:
+            write_json(os.path.join(d, "processed", "corpus", "report.json"), {"textbooks": {"chunks": 3}})
+            self.build(d, "--source", "cpg")
+            cpg = read_jsonl(os.path.join(d, "processed", "corpus", "cpg.jsonl"))
+            self.assertEqual([(c["id"], c["text"]) for c in cpg], [("cpg-CPG_0-0000000-00000", "Guideline one."), ("cpg-CPG_0-0000001-00000", "Guideline two.")])
+            with tempfile.TemporaryDirectory() as m:
+                self.fake_fetch("https://example.invalid/x.xml.gz", os.path.join(m, "x.xml.gz"))
+                with open(os.path.join(m, "x.xml.gz"), "rb") as f:
+                    self.md5 = hashlib.md5(f.read()).hexdigest()
+            self.downloads = []
+            self.build(d, "--source", "pubmed", "--pubmed-files", "2")
+            self.assertEqual(self.downloads, [corpus.PUBMED_BASELINE + "pubmed26n1333.xml.gz", corpus.PUBMED_BASELINE + "pubmed26n1334.xml.gz"])
+            pubmed = read_jsonl(os.path.join(d, "processed", "corpus", "pubmed.jsonl"))
+            self.assertEqual([(c["id"], c["pmid"], c["mesh"], c["year"]) for c in pubmed], [("pubmed-101-00000", "101", ["Aspirin"], "2025")])
+            self.assertEqual(pubmed[0]["text"], "Aspirin and pain. Background: Pain is common. Results: Aspirin helped.")
+            with open(os.path.join(d, "processed", "corpus", "report.json"), encoding="utf-8") as f:
+                report = json.load(f)
+            self.assertEqual(report["textbooks"], {"chunks": 3})
+            self.assertEqual((report["cpg"]["chunks"], report["cpg"]["repeated_chunks_removed"], report["cpg"]["empty_pieces_skipped"]), (2, 1, 1))
+            self.assertIn({"name": "CPG_128/Embeddings/emb_0.npy", "bytes": 64}, report["cpg"]["archive_members"])
+            self.assertEqual({k: report["pubmed"][k] for k in ("citations", "with_abstract", "without_abstract_skipped", "repeated_pmid_skipped")},
+                             {"citations": 4, "with_abstract": 1, "without_abstract_skipped": 1, "repeated_pmid_skipped": 2})
+            self.assertEqual(report["pubmed"]["sha256"], file_sha256(os.path.join(d, "processed", "corpus", "pubmed.jsonl")))
+            self.downloads = []
+            self.build(d, "--source", "cpg")
+            self.assertEqual(self.downloads, [])                              # the raw archive is reused
+
+    def test_a_cpg_archive_without_texts_stops_the_command_instead_of_writing_no_chunks(self):
+        self.downloads = []
+        with tempfile.TemporaryDirectory() as d:
+            original = self.fake_fetch
+            def fetch_without_texts(url, path, resume=False):
+                original(url, path, resume)
+                selfbiorag_archive(path, {})
+            with mock.patch.object(self, "fake_fetch", fetch_without_texts), self.assertRaises(SystemExit):
+                self.build(d, "--source", "cpg")
+            self.assertFalse(os.path.exists(os.path.join(d, "processed", "corpus", "cpg.jsonl")))
+
+    def test_a_pubmed_file_whose_md5_differs_from_ncbis_stops_the_command(self):
+        self.downloads, self.md5 = [], "0" * 32
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(SystemExit):
+                self.build(d, "--source", "pubmed", "--pubmed-files", "1")
+            self.assertFalse(os.path.exists(os.path.join(d, "processed", "corpus", "pubmed.jsonl")))
+
+
+def fake_vector(item):
+    title, text = item
+    return (len(title), len(text.split()), sum(map(ord, text)) % 1000)
+
+
+class FakeEncoder:
+    """Three exact float16 numbers per chunk, from its title and text; can fail after some batches or return too few bytes."""
+    name, dim = "fake", 3
+
+    def __init__(self, revision="r1", fail_after=None, uneven=False):
+        self.revision, self.fail_after, self.uneven, self.items = revision, fail_after, uneven, []
+
+    def describe(self):
+        return {"encoder": "fake", "model": "fake/article", "revision": self.revision, "device": "cpu", "gpu": None,
+                "precision": "float32", "max_tokens": 512, "dim": 3}
+
+    def encode(self, items):
+        if self.fail_after is not None and len(self.items) >= self.fail_after:
+            raise RuntimeError("power cut")
+        self.items.append(list(items))
+        block = b"".join(struct.pack("<3e", *fake_vector(item)) for item in items)
+        if self.uneven:                          # one byte too few in the first batch, one too many in the second: rows shifted
+            return block[:-1] if len(self.items) == 1 else block + b"\x00" if len(self.items) == 2 else block
+        return block
+
+
+CORPUS = {"textbooks": [{"id": f"textbook-b-{i:05d}", "title": "Book", "text": f"Book text {i} " * (i + 1)} for i in range(3)],
+          "cpg": [{"id": f"cpg-c-{i:05d}", "text": f"Guideline {i}."} for i in range(2)],
+          "pubmed": [{"id": f"pubmed-{i}-00000", "title": f"Title {i}", "text": f"Title {i}. Abstract {i}."} for i in range(2)]}
+
+
+def write_corpus(d, texts=CORPUS):
+    report = {}
+    for source, chunks in texts.items():
+        path = os.path.join(d, "processed", "corpus", f"{source}.jsonl")
+        utils.write_jsonl(path, chunks)
+        report[source] = {"chunks": len(chunks), "sha256": file_sha256(path)}
+    write_json(os.path.join(d, "processed", "corpus", "report.json"), report)
+
+
+def matrix_rows(path):
+    (rows, dim), dtype, offset = indexer.npy_shape(path)
+    with open(path, "rb") as f:
+        data = f.read()[offset:]
+    return [struct.unpack(f"<{dim}e", data[i * dim * 2:(i + 1) * dim * 2]) for i in range(rows)], len(data)
+
+
+class BuildIndexTests(unittest.TestCase):
+    def build(self, d, encoder, *args):
+        with mock.patch.dict(indexer.ENCODERS, {"medcpt": lambda: encoder}):
+            return indexer.build_index_main(["--data", d, "--batch-size", "2", *args])
+
+    def index_file(self, d, name="embeddings.npy"):
+        return os.path.join(d, "processed", "index", "medcpt", name)
+
+    def test_every_chunk_gets_its_row_in_source_order_with_ids_ranges_and_a_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_corpus(d)
+            self.build(d, FakeEncoder())
+            ordered = [c for source in indexer.SOURCES for c in CORPUS[source]]
+            rows, size = matrix_rows(self.index_file(d))
+            self.assertEqual((rows, size), ([fake_vector(article_input(c)) for c in ordered], 7 * 3 * 2))
+            with open(self.index_file(d, "ids.txt"), encoding="utf-8") as f:
+                self.assertEqual(f.read().splitlines(), [c["id"] for c in ordered])
+            with open(os.path.join(d, "processed", "index", "report.json"), encoding="utf-8") as f:
+                report = json.load(f)["medcpt"]
+            self.assertEqual(report["row_ranges"], {"textbooks": [0, 3], "cpg": [3, 5], "pubmed": [5, 7]})
+            self.assertEqual((report["rows"], report["dim"], report["encoder"]["revision"], report["last_session"]["rows_encoded"]), (7, 3, "r1", 7))
+            self.assertEqual({k: f["sha256"] for k, f in report["files"].items()},
+                             {k: file_sha256(self.index_file(d, k)) for k in ("embeddings.npy", "ids.txt")})
+            self.assertEqual(report["corpus"]["pubmed"]["sha256"], file_sha256(os.path.join(d, "processed", "corpus", "pubmed.jsonl")))
+
+    def test_a_broken_build_resumes_after_the_rows_already_written_and_ends_with_the_same_file(self):
+        with tempfile.TemporaryDirectory() as clean, tempfile.TemporaryDirectory() as d:
+            write_corpus(clean)
+            self.build(clean, FakeEncoder())
+            write_corpus(d)
+            with self.assertRaises(RuntimeError):
+                self.build(d, FakeEncoder(fail_after=1))
+            with open(self.index_file(d), "ab") as f:
+                f.write(b"\x01\x02\x03")                                          # half a row, as after a power cut
+            again = FakeEncoder()
+            self.build(d, again)
+            self.assertEqual(sum(len(batch) for batch in again.items), 5)          # only the five rows not written before
+            with open(self.index_file(clean), "rb") as a, open(self.index_file(d), "rb") as b:
+                self.assertEqual(a.read(), b.read())
+
+    def test_a_corpus_that_differs_from_its_report_stops_the_command_before_anything_is_written(self):
+        changed = [{**CORPUS["cpg"][0], "text": "Changed."}, CORPUS["cpg"][1]]
+        for name, chunks, report_count in (("text changed", changed, 2), ("count differs", CORPUS["cpg"], 3)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                write_corpus(d)
+                utils.write_jsonl(os.path.join(d, "processed", "corpus", "cpg.jsonl"), chunks)
+                report_path = os.path.join(d, "processed", "corpus", "report.json")
+                with open(report_path, encoding="utf-8") as f:
+                    report = json.load(f)
+                report["cpg"]["chunks"] = report_count
+                if name == "count differs":
+                    report["cpg"]["sha256"] = file_sha256(os.path.join(d, "processed", "corpus", "cpg.jsonl"))
+                write_json(report_path, report)
+                with self.assertRaises(SystemExit):
+                    self.build(d, FakeEncoder())
+                self.assertFalse(os.path.exists(os.path.join(d, "processed", "index")))
+
+    def test_an_index_from_another_encoder_is_kept_until_restart_is_asked_for(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_corpus(d)
+            self.build(d, FakeEncoder())
+            with open(self.index_file(d), "rb") as f:
+                before = f.read()
+            with self.assertRaises(SystemExit):
+                self.build(d, FakeEncoder(revision="r2"))
+            with open(self.index_file(d), "rb") as f:
+                self.assertEqual(f.read(), before)
+            other = FakeEncoder(revision="r2")
+            self.build(d, other, "--restart")
+            self.assertEqual(sum(len(batch) for batch in other.items), 7)
+            with open(self.index_file(d, "manifest.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["encoder"]["revision"], "r2")
+
+    def test_a_benchmark_encodes_chunks_spread_over_the_corpus_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_corpus(d)
+            encoder = FakeEncoder()
+            logging.disable(logging.NOTSET)              # the test package silences INFO lines; this test reads them
+            try:
+                with self.assertLogs("build-index", logging.INFO) as logs:
+                    self.build(d, encoder, "--benchmark", "3")
+            finally:
+                logging.disable(logging.INFO)
+            ordered = [c for source in indexer.SOURCES for c in CORPUS[source]]
+            self.assertEqual(encoder.items[1:], [[article_input(ordered[0]), article_input(ordered[2])], [article_input(ordered[4])]])
+            self.assertIn("chunks per second", logs.output[-1])
+            self.assertFalse(os.path.exists(os.path.join(d, "processed", "index")))
+
+    def test_an_encoder_returning_the_wrong_number_of_bytes_or_unknown_sources_stop_the_command(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_corpus(d)
+            for args in (["--sources", "pmc"], ["--sources", "cpg,cpg"], ["--sources", ""], ["--batch-size", "0"], ["--benchmark", "0"]):
+                with self.subTest(args=args), self.assertRaises(SystemExit):
+                    self.build(d, FakeEncoder(), *args)
+            self.assertFalse(os.path.exists(self.index_file(d)))
+            with self.assertRaises(SystemExit):
+                self.build(d, FakeEncoder(uneven=True))
+            self.build(d, FakeEncoder(), "--sources", "pubmed", "--restart")
+            self.assertEqual(matrix_rows(self.index_file(d))[0], [fake_vector(article_input(c)) for c in CORPUS["pubmed"]])
+
+
+BM25_CORPUS = {"textbooks": [{"id": "textbook-a-00000", "text": "Aspirin reduces fever and pain in adults."},
+                             {"id": "textbook-a-00001", "text": "Insulin lowers blood glucose in diabetes."},
+                             {"id": "textbook-a-00002", "text": "Aspirin and insulin are drugs."}],
+               "cpg": [{"id": "cpg-g-00000", "text": "Guideline for diabetes screening in adults."},
+                       {"id": "cpg-g-00001", "text": "Guideline for diabetes screening in adults."}],
+               "pubmed": [{"id": "pubmed-1-00000", "title": "T", "text": "Fever pain fever pain."}]}
+BM25_QUERIES = ["Which drug reduces fever?", "diabetes screening", "aspirin insulin glucose", "unknownterm", "the of", "Fever fever FEVER pain"]
+
+
+def reference_bm25(texts, query, k, k1=1.2, b=0.75):
+    """BM25 straight from its definition, for the checks: [(row, score)] best first, ties to the lower row."""
+    docs = [indexer.tokenize(t) for t in texts]
+    average, df = sum(map(len, docs)) / len(docs), Counter()
+    for doc in docs:
+        df.update(set(doc))
+    found = []
+    for row, doc in enumerate(docs):
+        counts, score = Counter(doc), 0.0
+        for term in set(indexer.tokenize(query)):
+            if counts[term]:
+                idf = math.log(1 + (len(docs) - df[term] + 0.5) / (df[term] + 0.5))
+                score += idf * counts[term] * (k1 + 1) / (counts[term] + k1 * (1 - b + b * len(doc) / average))
+        if score > 0:
+            found.append((row, score))
+    return sorted(found, key=lambda x: (-x[1], x[0]))[:k]
+
+
+class FakeQueryEncoder:
+    name, dim = "fake", 3
+
+    def describe(self):
+        return {"encoder": "fake", "model": "fake/query", "dim": 3}
+
+    def encode(self, items):
+        return b"".join(struct.pack("<3e", *((0, 0, 1) if len(t) % 2 == 0 else (1, 1, 0))) for t in items)
+
+
+class SearchCommandTests(unittest.TestCase):
+    texts = [c["text"] for source in indexer.SOURCES for c in BM25_CORPUS[source]]
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.d = self.dir.name
+        write_corpus(self.d, BM25_CORPUS)
+        write_questions(self.d, "medqa", [{**q, "question": text} for q, text in zip(QUESTIONS, BM25_QUERIES)], "validation")
+        write_questions(self.d, "medqa", QUESTIONS, "train")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def bm25(self):
+        indexer.build_index_main(["--data", self.d, "--encoder", "bm25"])
+
+    def retrieved(self, method, split="validation"):
+        return read_jsonl(os.path.join(self.d, "processed", "retrieval", method, f"{split}.jsonl"))
+
+    def test_the_bm25_index_ranks_like_the_definition_and_the_report_records_its_files(self):
+        self.bm25()
+        with open(os.path.join(self.d, "processed", "index", "report.json"), encoding="utf-8") as f:
+            report = json.load(f)["bm25"]
+        self.assertEqual((report["rows"], report["row_ranges"]["cpg"], report["k1"], report["b"]), (6, [3, 5], 1.2, 0.75))
+        self.assertEqual(report["files"]["docs.bin"]["sha256"], file_sha256(os.path.join(self.d, "processed", "index", "bm25", "docs.bin")))
+        ids = [c["id"] for source in indexer.SOURCES for c in BM25_CORPUS[source]]
+        with retriever.Bm25(os.path.join(self.d, "processed", "index", "bm25")) as index:
+            self.assertEqual(index.ids, ids)
+            for query in BM25_QUERIES:
+                with self.subTest(query=query):
+                    found, expected = index.search(query, 4), reference_bm25(self.texts, query, 4)
+                    self.assertEqual([r for r, _ in found], [r for r, _ in expected])
+                    for (_, a), (_, b) in zip(found, expected):
+                        self.assertAlmostEqual(a, b, places=9)
+            self.assertEqual([r for r, _ in index.search("diabetes screening", 2)], [3, 4])      # identical chunks: the lower row first
+
+    def test_retrieve_writes_the_hits_and_what_they_are_made_from_and_never_searches_the_test_split(self):
+        self.bm25()
+        retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "3"])
+        ids = [c["id"] for source in indexer.SOURCES for c in BM25_CORPUS[source]]
+        hits = self.retrieved("bm25")
+        self.assertEqual([h["id"] for h in hits], [q["id"] for q in QUESTIONS[:len(BM25_QUERIES)]])
+        self.assertEqual([[x["id"] for x in h["hits"]] for h in hits],
+                         [[ids[r] for r, _ in reference_bm25(self.texts, q, 3)] for q in BM25_QUERIES])
+        with open(os.path.join(self.d, "processed", "retrieval", "bm25", "validation.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+        self.assertEqual(meta["hits_by_source"], dict(Counter(x["id"].split("-")[0] for h in hits for x in h["hits"])))
+        self.assertTrue(sum(meta["hits_by_source"].values()) > 0)
+        self.assertEqual((meta["k"], meta["split"], meta["limit"], meta["question_file_sha256"]),
+                         (3, "validation", None, file_sha256(os.path.join(self.d, "processed", "medqa", "validation.jsonl"))))
+        retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--limit", "2", "--split", "train"])
+        self.assertEqual(len(self.retrieved("bm25", "train")), 2)
+        write_questions(self.d, "medqa", QUESTIONS, "test")                      # the file is there; the command still refuses it
+        with self.assertRaises(SystemExit):
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--split", "test"])
+        self.assertFalse(os.path.exists(os.path.join(self.d, "processed", "retrieval", "bm25", "test.jsonl")))
+
+    def test_a_search_needs_the_committed_index_files_unchanged(self):
+        with self.assertRaises(SystemExit):
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25"])                 # no index report yet
+        self.bm25()
+        path = os.path.join(self.d, "processed", "index", "bm25", "tfs.bin")
+        with open(path, "ab") as f:
+            f.write(b"\x01\x00")
+        with self.assertRaises(SystemExit):
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25"])
+        with self.assertRaises(SystemExit):
+            retriever.retrieve_main(["--data", self.d, "--method", "medcpt"])               # no medcpt section
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed here (it is on the researcher's laptop)")
+    def test_medcpt_retrieval_ranks_by_inner_product_of_the_query_and_chunk_vectors(self):
+        with mock.patch.dict(indexer.ENCODERS, {"medcpt": lambda: FakeEncoder()}):
+            indexer.build_index_main(["--data", self.d, "--batch-size", "2"])
+        with mock.patch.dict(retriever.QUERY_ENCODERS, {"medcpt": FakeQueryEncoder}):
+            retriever.retrieve_main(["--data", self.d, "--method", "medcpt", "--k", "2"])
+        chunks = [c for source in indexer.SOURCES for c in BM25_CORPUS[source]]
+        vectors = [fake_vector(article_input(c)) for c in chunks]
+        expected = []
+        for text in BM25_QUERIES:
+            query = (0, 0, 1) if len(text) % 2 == 0 else (1, 1, 0)
+            best = sorted(range(len(chunks)), key=lambda i: (-sum(a * b for a, b in zip(query, vectors[i])), i))[:2]
+            expected.append([chunks[i]["id"] for i in best])
+        self.assertEqual([[x["id"] for x in h["hits"]] for h in self.retrieved("medcpt")], expected)
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed here (it is on the researcher's laptop)")
+    def test_a_query_encoder_returning_the_wrong_number_of_bytes_stops_the_search(self):
+        with mock.patch.dict(indexer.ENCODERS, {"medcpt": lambda: FakeEncoder()}):
+            indexer.build_index_main(["--data", self.d, "--batch-size", "2"])
+        short = FakeQueryEncoder()
+        short.encode = lambda items: FakeQueryEncoder.encode(short, items)[:-1]
+        with mock.patch.dict(retriever.QUERY_ENCODERS, {"medcpt": lambda: short}), self.assertRaises(SystemExit):
+            retriever.retrieve_main(["--data", self.d, "--method", "medcpt"])
+        self.assertFalse(os.path.exists(os.path.join(self.d, "processed", "retrieval", "medcpt", "validation.jsonl")))
+
+
+LEAK_CHUNK = "The Quick Brown Fox jumps over the lazy Dog near the old river bank today."
+LEAK_CORPUS = {"textbooks": [{"id": "textbook-a-00000", "text": LEAK_CHUNK}],
+               "cpg": [{"id": "cpg-g-00000", "text": "Screen every adult for diabetes at the first visit and then each year."}],
+               "pubmed": [{"id": "pubmed-1-00000", "text": "Unrelated words about renal physiology and sodium handling in the nephron."}]}
+
+
+class CheckLeakageTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.d = self.dir.name
+        write_corpus(self.d, LEAK_CORPUS)
+        make = lambda i, text: {"id": i, "question": text, "options": {"A": "x", "B": "y"}, "answer": "A"}      # noqa: E731
+        write_questions(self.d, "medqa", [make("v0", "A patient says: the QUICK brown fox jumps over the lazy dog, near the old river!"),
+                                          make("v1", "Screen every adult for diabetes at the first visit and then each year."),
+                                          make("v2", "Which drug is best?"),
+                                          make("v3", "Fox jumps over the lazy dog near the old river bank today"),         # the last 12 words
+                                          make("v4", "Fox jumps over the lazy dog near the old river bank today")], "validation")
+        write_questions(self.d, "medqa", [make("t0", "Nothing here matches the corpus at all, not even a little bit, honestly speaking today.")], "test")
+        write_questions(self.d, "medqa", [make("r0", "Renal physiology and sodium handling in the nephron are unrelated words.")], "train")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def run_check(self, *args):
+        corpus.check_leakage_main(["--data", self.d, *args])
+        with open(os.path.join(self.d, "processed", "corpus", "leakage.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_runs_of_shared_words_are_found_by_source_ignoring_case_and_punctuation_and_only_ids_are_written(self):
+        report = self.run_check()
+        valid = report["splits"]["validation"]
+        self.assertEqual((valid["questions"], valid["shorter_than_12_words"], valid["with_a_shared_run"], valid["with_half_of_their_runs_shared"]),
+                         (5, 1, 4, 3))
+        self.assertEqual((valid["by_source"], valid["first_ids_with_a_shared_run"], valid["first_ids_with_half_shared"]),
+                         ({"textbooks": 3, "cpg": 1, "pubmed": 0}, ["v0", "v1", "v3", "v4"], ["v1", "v3", "v4"]))
+        self.assertEqual(report["splits"]["test"]["with_a_shared_run"], 0)
+        self.assertEqual(report["splits"]["train"]["with_a_shared_run"], 0)                  # only 6 words in common: below the run length
+        self.assertEqual(report["corpus"]["cpg"], file_sha256(os.path.join(self.d, "processed", "corpus", "cpg.jsonl")))
+        self.assertEqual(report["question_files"]["test"], file_sha256(os.path.join(self.d, "processed", "medqa", "test.jsonl")))
+        with open(os.path.join(self.d, "processed", "corpus", "leakage.json"), encoding="utf-8") as f:
+            text = f.read().lower()
+        self.assertNotIn("fox", text)
+        self.assertNotIn("screen every", text)
+
+    def test_a_shorter_run_finds_more_and_bad_input_stops_the_command(self):
+        self.assertEqual(self.run_check("--words", "5")["splits"]["train"]["with_a_shared_run"], 1)
+        with self.assertRaises(SystemExit):
+            corpus.check_leakage_main(["--data", self.d, "--words", "0"])
+        with open(os.path.join(self.d, "processed", "corpus", "pubmed.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"id": "pubmed-2-00000", "text": "Changed."}) + "\n")
+        with self.assertRaises(SystemExit):                                              # the corpus differs from its report
+            corpus.check_leakage_main(["--data", self.d])

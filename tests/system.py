@@ -28,16 +28,21 @@ class WorkspaceTests(unittest.TestCase):
     def test_the_data_folder_holds_the_processed_medqa_splits_their_report_and_the_datasheet(self):
         data = sorted(p[len("data/"):] for p in tracked() if p.startswith("data/"))
         required = ["DATASHEET.md", *(f"processed/medqa/{f}" for f in ("report.json", "test.jsonl", "train.jsonl", "validation.jsonl"))]
-        self.assertIn(data, (required, sorted([*required, "processed/corpus/report.json"])))
+        optional = ["processed/corpus/report.json", "processed/corpus/leakage.json", "processed/index/report.json"]
+        self.assertTrue(set(required) <= set(data) <= set(required + optional), data)
 
-    def test_the_results_folder_holds_one_folder_per_system(self):
-        self.assertEqual(sorted(p for p in tracked() if p.startswith("results/")),
-                         [f"results/{s}/README.md" for s in ("baseline_rag", "llm_only", "proposed_rag", "standard_rag")])
+    def test_the_results_folder_holds_one_folder_per_system_and_only_protocol_files_and_runs(self):
+        files = [p for p in tracked() if p.startswith("results/")]
+        systems = ("baseline_rag", "llm_only", "proposed_rag")
+        self.assertTrue({f"results/{s}/README.md" for s in systems} <= set(files))
+        allowed = re.compile(r"results/((%s)/README\.md|(%s)/medqa/(validation|test)/[^/]+/(predictions\.jsonl|run\.json|report\.json)|"
+                             r"experiments\.jsonl|protocol\.json|final_protocol\.json|comparisons/[^/]+\.json)$" % ("|".join(systems), "|".join(systems)))
+        self.assertEqual([p for p in files if not allowed.match(p)], [])
 
     def test_src_is_the_researchers_package_layout(self):
         self.assertEqual(sorted(p for p in tracked() if p.startswith("src/")),
                          sorted(f"src/{m}.py" for m in ("__init__", "main", "utils", "data/preprocessing", "models/model", "models/embeddings",
-                                                        "pipelines/llm_only", "pipelines/standard_rag", "pipelines/baseline_rag",
+                                                        "pipelines/llm_only", "pipelines/baseline_rag",
                                                         "pipelines/proposed_rag", "retrieval/corpus", "retrieval/indexer",
                                                         "retrieval/retriever", "evaluation/evaluate", "evaluation/metrics")))
 
@@ -51,8 +56,11 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(re.findall(r"^#{2,3} (.+)$", readme, re.M), ["Overview", "Objectives"])
 
     def test_raw_downloads_corpus_chunks_and_keys_stay_out_of_git(self):
-        for path in ("data/raw/medqa/questions/test.jsonl", "data/raw/textbooks/corpus/train.jsonl", "data/processed/corpus/textbooks.jsonl", ".env",
-                     ".env.txt"):
+        for path in ("data/raw/medqa/questions/test.jsonl", "data/raw/textbooks/corpus/train.jsonl", "data/processed/corpus/textbooks.jsonl",
+                     "data/raw/cpg/CPG_128.tar.gz", "data/raw/pubmed/pubmed26n1334.xml.gz", "data/processed/corpus/pubmed.jsonl", ".env",
+                     ".env.txt", "data/processed/index/medcpt/embeddings.npy", "data/processed/index/medcpt/ids.txt",
+                     "data/processed/index/medcpt/manifest.json", "data/processed/index/bm25/docs.bin",
+                     "data/processed/retrieval/bm25/validation.jsonl"):
             with self.subTest(path=path):
                 self.assertEqual(subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT).returncode, 0)
 
@@ -67,5 +75,5 @@ class WorkspaceTests(unittest.TestCase):
         r = subprocess.run([sys.executable, "-m", "src.main", "llm-only", "--model", "llama-3.1-8b-instruct", "--dataset", "medqa",
                             "--dry-run", "--env-file", "no-such-file"], cwd=ROOT, capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
-        first = json.loads((ROOT / "data" / "processed" / "medqa" / "test.jsonl").read_text(encoding="utf-8").splitlines()[0])
+        first = json.loads((ROOT / "data" / "processed" / "medqa" / "validation.jsonl").read_text(encoding="utf-8").splitlines()[0])
         self.assertIn(f"Here is the question: {first['question']}", r.stderr + r.stdout)

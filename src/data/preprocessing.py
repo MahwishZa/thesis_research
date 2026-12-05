@@ -51,8 +51,8 @@ def question_file(data, name, split=None):
     return os.path.join(data, "processed", name, f"{split or DATASETS[name]['split']}.jsonl")
 
 
-def load_questions(data, name):
-    path = question_file(data, name)
+def load_questions(data, name, split=None):
+    path = question_file(data, name, split)
     if not os.path.isfile(path):
         raise SystemExit(f"{path} is not there: run python -m src.main prepare-medqa first")
     return read_jsonl(path)

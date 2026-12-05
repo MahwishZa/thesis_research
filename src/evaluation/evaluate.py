@@ -59,8 +59,8 @@ def evaluate_folder(folder, data="data", allow_incomplete=False):
     settings, status, predictions = load_run(folder)
     if status != "complete" and not allow_incomplete:
         raise SystemExit(f"{folder}: the run is {status}; finish it first (or use --allow-incomplete for a format check)")
-    questions = load_questions(data, settings["dataset"])
-    qpath = question_file(data, settings["dataset"])
+    questions = load_questions(data, settings["dataset"], settings["split"])
+    qpath = question_file(data, settings["dataset"], settings["split"])
     if text_sha256(qpath) != settings["questions_sha256"]:
         raise SystemExit(f"{folder}: the question file changed after the run")
     unknown = set(predictions) - {q["id"] for q in questions}
@@ -74,7 +74,7 @@ def evaluate_folder(folder, data="data", allow_incomplete=False):
 def evaluate_main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m src.main evaluate", description="Accuracy with its 95% interval and the checks of "
                                  "each run; writes report.json into the run folder.")
-    ap.add_argument("runs", nargs="+", help="run folders, e.g. results/llm_only/medqa/llama-3.1-8b-instruct")
+    ap.add_argument("runs", nargs="+", help="run folders, e.g. results/llm_only/medqa/validation/llama-3.1-8b-instruct")
     ap.add_argument("--data", default="data")
     ap.add_argument("--allow-incomplete", action="store_true", help="also report a run that is not finished (a format check)")
     a = ap.parse_args(argv)
@@ -95,18 +95,19 @@ def compare_pairs(pairs, data="data"):
     rows = []
     for a_folder, b_folder in pairs:
         (sa, ta, pa), (sb, tb, pb) = load_run(a_folder), load_run(b_folder)
-        if sa["dataset"] != sb["dataset"] or sa["questions_sha256"] != sb["questions_sha256"]:
+        if (sa["dataset"], sa["split"], sa["questions_sha256"]) != (sb["dataset"], sb["split"], sb["questions_sha256"]):
             raise SystemExit(f"{a_folder} and {b_folder} are not on the same questions")
         if ta != "complete" or tb != "complete":
             raise SystemExit(f"{a_folder} or {b_folder} is not complete")
-        questions = load_questions(data, sa["dataset"])
-        if text_sha256(question_file(data, sa["dataset"])) != sa["questions_sha256"]:
+        questions = load_questions(data, sa["dataset"], sa["split"])
+        if text_sha256(question_file(data, sa["dataset"], sa["split"])) != sa["questions_sha256"]:
             raise SystemExit(f"{a_folder} and {b_folder}: the question file changed after the runs")
         ra, rb = correct_by_id(questions, pa), correct_by_id(questions, pb)
         only_a = sum(1 for i in ra if ra[i] and not rb[i])
         only_b = sum(1 for i in ra if rb[i] and not ra[i])
         n = len(questions)
-        rows.append({"a": a_folder.replace("\\", "/"), "b": b_folder.replace("\\", "/"), "dataset": sa["dataset"], "questions": n,
+        rows.append({"a": a_folder.replace("\\", "/"), "b": b_folder.replace("\\", "/"), "dataset": sa["dataset"], "split": sa["split"],
+                     "questions": n,
                      "accuracy_a": round(sum(ra.values()) / n, 4), "accuracy_b": round(sum(rb.values()) / n, 4),
                      "difference": round((sum(ra.values()) - sum(rb.values())) / n, 4), "only_a_right": only_a,
                      "only_b_right": only_b, "p_mcnemar": round(mcnemar_exact(only_a, only_b), 6)})

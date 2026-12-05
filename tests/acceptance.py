@@ -1,7 +1,8 @@
 """Acceptance tests: the research requirement that the data are the base paper's MedQA (RAG², Sohn et al., NAACL 2025, Table 1).
 The processed train, validation and test splits have the paper's sizes and the fingerprints their report records; the report names
 the pinned dataset commit and raw files; every question is well formed with four options; ids are unique; no test question is
-copied into train or validation. The textbook corpus report (once committed) names the pinned raw file and the paper's chunking."""
+copied into train or validation. The textbook corpus report (once committed) names the pinned raw file and the recursive chunking's limits.
+The index report (once committed) was made by MedCPT's article encoder from exactly the committed corpus: one row per chunk."""
 import json
 import sys
 import unittest
@@ -10,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.data.preprocessing import MEDQA_REVISION, MEDQA_SHA256, PAPER_SPLITS, question_file  # noqa: E402
-from src.retrieval.corpus import CHUNK_WORDS, OVERLAP, TEXTBOOKS_SHA256  # noqa: E402
+from src.retrieval.corpus import CPG_SHA256, CPG_URL, MAX_WORDS, OVERLAP_WORDS, PUBMED_BASELINE, TEXTBOOKS_SHA256  # noqa: E402
 from src.utils import file_sha256, read_jsonl  # noqa: E402
 
 DATA = ROOT / "data"
@@ -53,11 +54,40 @@ class MedqaDataTests(unittest.TestCase):
 
 
 class CorpusReportTests(unittest.TestCase):
-    def test_the_textbook_corpus_comes_from_the_pinned_raw_file_with_the_papers_chunking(self):
+    def test_the_textbook_corpus_comes_from_the_pinned_raw_file_with_the_chunking_limits(self):
         path = DATA / "processed" / "corpus" / "report.json"
         if not path.exists():
             self.skipTest("data/processed/corpus/report.json is not committed yet")
         report = json.loads(path.read_text(encoding="utf-8"))["textbooks"]
         self.assertEqual({k: f["sha256"] for k, f in report["source"]["raw_files"].items()}, TEXTBOOKS_SHA256)
-        self.assertEqual((report["source"]["revision"], report["chunk_words"], report["overlap_words"]), (MEDQA_REVISION, CHUNK_WORDS, OVERLAP))
+        self.assertEqual((report["source"]["revision"], report["max_words"], report["overlap_words"]), (MEDQA_REVISION, MAX_WORDS, OVERLAP_WORDS))
+        self.assertTrue(report["chunk_words_summary"]["max"] <= MAX_WORDS)
         self.assertEqual((report["books"], report["empty_books"], report["ids_unique"]), (18, [], True))
+
+    def test_the_other_sources_name_their_raw_files_and_have_unique_chunks(self):
+        path = DATA / "processed" / "corpus" / "report.json"
+        report = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if "cpg" in report:
+            self.assertEqual((report["cpg"]["source"]["url"], report["cpg"]["ids_unique"]), (CPG_URL, True))
+            self.assertTrue(report["cpg"]["chunks"] > 0)
+            if CPG_SHA256:
+                self.assertEqual(report["cpg"]["source"]["raw_file"]["sha256"], CPG_SHA256)
+        if "pubmed" in report:
+            files = report["pubmed"]["source"]["files"]
+            self.assertTrue(files and all(f["url"].startswith(PUBMED_BASELINE) and len(f["md5"]) == 32 for f in files.values()))
+            self.assertEqual((report["pubmed"]["ids_unique"], report["pubmed"]["max_words"]), (True, MAX_WORDS))
+
+
+class IndexReportTests(unittest.TestCase):
+    def test_the_index_has_one_medcpt_row_per_chunk_of_the_committed_corpus(self):
+        path = DATA / "processed" / "index" / "report.json"
+        if not path.exists():
+            self.skipTest("data/processed/index/report.json is not committed yet")
+        index = json.loads(path.read_text(encoding="utf-8"))["medcpt"]
+        corpus = json.loads((DATA / "processed" / "corpus" / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual((index["encoder"]["model"], index["dim"]), ("ncbi/MedCPT-Article-Encoder", 768))
+        self.assertEqual({s: c["sha256"] for s, c in index["corpus"].items()}, {s: corpus[s]["sha256"] for s in index["sources"]})
+        ends = [0] + [index["row_ranges"][s][1] for s in index["sources"]]
+        self.assertEqual([index["row_ranges"][s] for s in index["sources"]], [[a, b] for a, b in zip(ends, ends[1:])])
+        self.assertEqual([b - a for a, b in zip(ends, ends[1:])], [corpus[s]["chunks"] for s in index["sources"]])
+        self.assertEqual(index["rows"], ends[-1])
