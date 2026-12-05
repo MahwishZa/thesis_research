@@ -286,15 +286,6 @@ def corpus_inputs(data, sources):
     return inputs
 
 
-def chunks_of(data, sources):
-    """(source, chunk) for every chunk, in the order of the rows."""
-    for source in sources:
-        with open(os.path.join(data, "processed", "corpus", f"{source}.jsonl"), encoding="utf-8") as f:
-            for line in f:
-                if line.strip():
-                    yield source, json.loads(line)
-
-
 def read_chunks(data, sources):
     """(source, chunk) for every chunk of the corpus files, source by source, in file order."""
     for source in sources:

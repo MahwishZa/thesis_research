@@ -21,6 +21,7 @@ b * len(d) / avg_len)), idf = ln(1 + (N - df + 0.5) / (df + 0.5)), k1 = 1.2, b =
 [CLS] vector (the question cut at 64 tokens) against every chunk vector by inner product, exactly (no approximate index).
 Ties go to the lower row, so a search is the same every time."""
 import argparse
+import hashlib
 import heapq
 import json
 import math
@@ -32,7 +33,7 @@ from collections import Counter
 from src.data.preprocessing import load_questions
 from src.models.embeddings import DenseEncoder, MedCPT
 from src.retrieval.indexer import check_arrays, tokenize
-from src.utils import file_sha256, get_logger, read_jsonl, write_json, write_jsonl
+from src.utils import file_sha256, get_logger, read_jsonl, repair_jsonl, write_json, write_jsonl
 
 QUERY_ENCODERS = {"medcpt": lambda: MedCPT("query"), "bge": lambda: DenseEncoder("bge", "query")}
 SPLITS = ("validation", "train", "test")
@@ -217,6 +218,27 @@ def index_report(data):
         return json.load(f)
 
 
+def resume_search(path, key, ids, log):
+    """The BM25 hits [(row, score)] already saved in the checkpoint file `path` for the first questions `ids`, so an interrupted search
+    goes on where it stopped. The first line names the search (`key`: method, split, k, question file, index files, limit); a checkpoint of
+    another search, or whose questions are not the first ones, is started again. A half-written last line is cut. Creates the file."""
+    repair_jsonl(path)
+    done = []
+    if os.path.isfile(path):
+        lines = read_jsonl(path)
+        if lines and lines[0].get("key") == key:
+            rows = lines[1:]
+            if [r["id"] for r in rows] == ids[:len(rows)]:
+                done = [[(int(row), float(score)) for row, score in r["hits"]] for r in rows]
+                if done:
+                    log.info(f"bm25: {len(done)} of {len(ids)} questions were already searched; going on from there")
+    if not done:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps({"key": key}) + "\n")
+    return done
+
+
 def retrieve_main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m src.main retrieve", description="Top chunks per question by BM25, MedCPT, BGE or a "
                                  "fusion of them (data/processed/retrieval/<method>/<split>.jsonl); free, no model call.")
@@ -261,14 +283,21 @@ def retrieve_main(argv=None):
         files = search_files(report, a.method)
     elif a.method == "bm25":
         folder, section = committed_index(a.data, a.method)
-        with Bm25(folder) as index:
-            ids, found, start = index.ids, [], time.perf_counter()
-            for number, text in enumerate(texts, 1):
-                found.append(index.search(text, a.k))
-                if number % 100 == 0 or number == len(texts):
-                    log.info(f"bm25: {number}/{len(texts)} questions searched in {time.perf_counter() - start:.0f} s")
-        hits = [[(ids[row], score) for row, score in rows] for rows in found]
         files = {n: f["sha256"] for n, f in section["files"].items()}
+        partial = os.path.join(a.data, "processed", "retrieval", a.method, f"{a.split}.partial.jsonl")
+        key = hashlib.sha256(json.dumps([a.method, a.split, a.k, question_sha, files, a.limit], sort_keys=True).encode("utf-8")).hexdigest()
+        found = resume_search(partial, key, [q["id"] for q in questions], log)
+        with Bm25(folder) as index:
+            ids, start = index.ids, time.perf_counter()
+            with open(partial, "a", encoding="utf-8", newline="\n") as save:
+                for number, text in enumerate(texts[len(found):], len(found) + 1):
+                    rows = index.search(text, a.k)
+                    found.append(rows)
+                    save.write(json.dumps({"id": questions[number - 1]["id"], "hits": rows}) + "\n")
+                    if number % 100 == 0 or number == len(texts):
+                        save.flush()
+                        log.info(f"bm25: {number}/{len(texts)} questions searched in {time.perf_counter() - start:.0f} s")
+        hits = [[(ids[row], score) for row, score in rows] for rows in found]
     else:
         folder, section = committed_index(a.data, a.method)
         ids = read_ids(os.path.join(folder, "ids.txt"))
@@ -286,5 +315,7 @@ def retrieve_main(argv=None):
                {"method": a.method, "split": a.split, "k": a.k, "questions": len(questions), "limit": a.limit,
                 "query": "the question text alone", "hits_by_source": sources, "index_files": files,
                 "question_file_sha256": question_sha, **meta})
+    if a.method == "bm25":
+        os.remove(partial)                               # the finished files hold everything; the checkpoint is no longer needed
     log.info(f"{a.method}: top {a.k} for {len(questions)} {a.split} questions -> {out}; hits by source {sources}")
     return 0

@@ -587,6 +587,66 @@ class SearchCommandTests(unittest.TestCase):
         retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--split", "test", "--k", "3"])
         self.assertEqual([h["id"] for h in self.retrieved("bm25", "test")], [q["id"] for q in QUESTIONS])
 
+    def test_an_interrupted_bm25_search_goes_on_where_it_stopped_and_gives_the_same_files_as_an_uninterrupted_one(self):
+        self.bm25()
+        retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "3"])
+        expected = self.retrieved("bm25")
+        folder = os.path.join(self.d, "processed", "retrieval", "bm25")
+        partial = os.path.join(folder, "validation.partial.jsonl")
+        self.assertFalse(os.path.exists(partial))                                      # a finished search leaves no checkpoint
+        real, calls = retriever.Bm25.search, []
+        def breaking(index, text, k):
+            if len(calls) == 3:
+                raise KeyboardInterrupt
+            calls.append(text)
+            return real(index, text, k)
+        os.remove(os.path.join(folder, "validation.jsonl"))
+        with mock.patch.object(retriever.Bm25, "search", breaking), self.assertRaises(KeyboardInterrupt):
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "3"])
+        self.assertTrue(os.path.isfile(partial))
+        self.assertFalse(os.path.exists(os.path.join(folder, "validation.jsonl")))      # nothing half-finished is published
+        with open(partial, "a", encoding="utf-8") as f:
+            f.write('{"id": "half-writ')                                                # a kill in the middle of a line
+        later = []
+        def counting(index, text, k):
+            later.append(text)
+            return real(index, text, k)
+        calls.clear()
+        def breaking_after_one(index, text, k):                                         # a second interruption, one question later
+            if len(calls) == 1:
+                raise KeyboardInterrupt
+            calls.append(text)
+            return real(index, text, k)
+        with mock.patch.object(retriever.Bm25, "search", breaking_after_one), self.assertRaises(KeyboardInterrupt):
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "3"])
+        saved = read_jsonl(partial)
+        self.assertEqual([r["id"] for r in saved[1:]], [q["id"] for q in QUESTIONS[:4]])    # each saved line belongs to its own question
+        with open(partial, "w", encoding="utf-8") as f:                                 # a checkpoint whose questions are not the first ones
+            for r in saved[:1] + [{**saved[1], "id": "medqa-validation-other"}] + saved[2:]:
+                f.write(json.dumps(r) + "\n")
+        with mock.patch.object(retriever.Bm25, "search", counting):
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "3"])
+        self.assertEqual(len(later), len(BM25_QUERIES))                                 # started again, not trusted
+        self.assertEqual(self.retrieved("bm25"), expected)
+        os.remove(os.path.join(folder, "validation.jsonl"))
+        with mock.patch.object(retriever.Bm25, "search", breaking_after_one), self.assertRaises(KeyboardInterrupt):
+            calls.clear()
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "3"])
+        later.clear()
+        with mock.patch.object(retriever.Bm25, "search", counting):
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "3"])
+        self.assertEqual(len(later), len(BM25_QUERIES) - 1)                             # only the rest was searched
+        self.assertEqual(self.retrieved("bm25"), expected)
+        self.assertFalse(os.path.exists(partial))
+        with mock.patch.object(retriever.Bm25, "search", breaking), self.assertRaises(KeyboardInterrupt):
+            calls.clear()
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "3"])
+        later.clear()
+        with mock.patch.object(retriever.Bm25, "search", counting):                     # another k: the checkpoint is not used
+            retriever.retrieve_main(["--data", self.d, "--method", "bm25", "--k", "2"])
+        self.assertEqual(len(later), len(BM25_QUERIES))
+        self.assertEqual([[x["id"] for x in h["hits"]] for h in self.retrieved("bm25")], [[x["id"] for x in h["hits"]][:2] for h in expected])
+
     def test_a_search_needs_the_committed_index_files_unchanged(self):
         with self.assertRaises(SystemExit):
             retriever.retrieve_main(["--data", self.d, "--method", "bm25"])                 # no index report yet
