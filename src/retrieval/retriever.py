@@ -1,83 +1,70 @@
-"""Search over the corpus index: the top chunks for a question, by BM25 (words), MedCPT or BGE (meaning), or a fusion of them.
+"""Search over the corpus index with MedCPT, the retriever of the base paper (RAG², Sohn et al., NAACL 2025): the top chunks for a
+question, or for the model's own reasoning.
 
-  python -m src.main retrieve --method <method> [--split validation|train] [--k 10] [--limit N]
-  <method>: bm25 | medcpt | bge, or a fusion "medcpt+bge.rank", "bm25+medcpt+bge.score" (components in the order bm25, medcpt, bge)
+  python -m src.main retrieve --method <method> [--split validation|train|test] [--k 10] [--limit N]
+  <method>: medcpt                the question searches the whole index (one pooled search): the standard RAG of experiment 2
+            medcpt.rat            the model's closed-book reasoning searches the whole index (with --rationales)
+            medcpt.bal            the question searches every source on its own, k hits each, one hit from each source in turn
+            medcpt.rag2           the paper's retrieval step (with --rationales): reasoning query, every source searched on its own for
+                                  k hits, the pooled candidates re-ranked by the MedCPT cross-encoder against the ORIGINAL question,
+                                  the k best kept
 
   data/processed/retrieval/<method>/<split>.jsonl   per question: id and its hits [{id, score}] best first   (git-ignored)
   data/processed/retrieval/<method>/<split>.json    what they are made from: the question file, the index files, k, the query rule
 
-A fusion reads the saved searches of its components (made first with --k 100, the pool) and needs no index of its own. Fusion rules,
-equal weights and nothing tuned: "rank" = reciprocal rank fusion (Cormack, Clarke and Buettcher, SIGIR 2009): a chunk scores the sum
-over the components of 1 / (60 + its rank in that component's top 100); "score" = per component the scores of the top 100 are scaled
-to 0..1 (min-max, a list with equal scores gives 1), a chunk missing from a component's top 100 gets 0 there, and the scaled scores
-are added. Ties go to the smaller chunk id.
+A search by reasoning ("medcpt.rat", "medcpt.rag2") searches with the model's closed-book reply instead of the question (the paper's
+rationale-guided retrieval: the question is not added, because both together exceed the retriever's length): --rationales gives the
+predictions.jsonl of a finished closed-book run of the same questions, each reply is used without its answer line(s) ("Answer: C",
+"Final answer ..."), and the saved search records the SHA-256 of that file, so it is stale when the closed-book run changes.
+Queries are cut at 512 tokens by the MedCPT query encoder, as in the authors' retriever (retriever/query_encode.py).
 
-The query is the question text alone (as MedRAG's code does; the options are not searched). Only train and validation can be
-searched here: the locked test split is never used to make a choice. Before a search, the index files are checked against the
-SHA-256 values of data/processed/index/report.json, so a search always uses the committed index.
+Balanced retrieval (Sec. 3.4 of the paper and the authors' retriever README): every source of the index is searched on its own and the
+sources contribute equal numbers. Deviation from the authors' code: they group PubMed's 38 embedding files into four searches of k hits
+each (about 40 PubMed candidates) to save memory; here every source is one search.
 
-BM25 (Robertson and Zaragoza 2009): score(q, d) = sum over the distinct query terms t of idf(t) * tf * (k1 + 1) / (tf + k1 * (1 - b +
-b * len(d) / avg_len)), idf = ln(1 + (N - df + 0.5) / (df + 0.5)), k1 = 1.2, b = 0.75 (Lucene's values). MedCPT: the query encoder's
-[CLS] vector (the question cut at 64 tokens) against every chunk vector by inner product, exactly (no approximate index).
-Ties go to the lower row, so a search is the same every time."""
+The query is the question text alone (as MedRAG's code does; the options are not searched). Every choice is made on train and
+validation; the locked test split is searched whole (no --limit), once, only for the retrieval setup already chosen. Before a search, the
+index files are checked against the SHA-256 values of data/processed/index/report.json, so a search always uses the committed index.
+MedCPT: the query encoder's [CLS] vector against every chunk vector by inner product, exactly (no approximate index). Ties go to the
+lower row, so a search is the same every time."""
 import argparse
-import heapq
-import json
-import math
-import mmap
 import os
+import re
 import time
 from collections import Counter
 
 from src.data.preprocessing import load_questions
-from src.models.embeddings import DenseEncoder, MedCPT
-from src.retrieval.indexer import check_arrays, tokenize
-from src.utils import file_sha256, get_logger, read_jsonl, write_json, write_jsonl
+from src.models.embeddings import MedCPT, MedCPTCrossEncoder
+from src.retrieval.corpus import load_passages
+from src.utils import file_sha256, get_logger, read_json, read_jsonl, write_json, write_jsonl
 
-QUERY_ENCODERS = {"medcpt": lambda: MedCPT("query"), "bge": lambda: DenseEncoder("bge", "query")}
-SPLITS = ("validation", "train")
-COMPONENTS = ("bm25", "medcpt", "bge")          # the single searches, in the order a fusion name lists them
-FUSIONS, POOL, RRF_K = ("rank", "score"), 100, 60
+QUERY_ENCODERS = {"medcpt": lambda: MedCPT("query")}
+RERANKERS = {"medcpt": MedCPTCrossEncoder}
+SPLITS = ("validation", "train", "test")
+RATIONALE, BALANCED, RAG2 = "rat", "bal", "rag2"
+MODES = (RATIONALE, BALANCED, RAG2)
+ANSWER_LINE = re.compile(r"^\W*(final\s+)?answer\b.*$", re.IGNORECASE | re.MULTILINE)
 
 
 def parse_method(name):
-    """(components, mode): (["bm25"], None) for a single search, (["medcpt", "bge"], "rank") for "medcpt+bge.rank"."""
-    if name in COMPONENTS:
-        return [name], None
-    base, _, mode = name.partition(".")
-    parts = base.split("+")
-    if mode not in FUSIONS or len(parts) < 2 or parts != [c for c in COMPONENTS if c in parts]:
-        raise SystemExit(f"{name!r} is not a method: use one of {', '.join(COMPONENTS)}, or a fusion such as medcpt+bge.rank or "
-                         f"bm25+medcpt+bge.score (components in the order {'+'.join(COMPONENTS)}; .rank or .score)")
-    return parts, mode
-
-
-def fuse(lists, mode, k):
-    """[(chunk id, fused score)] best first, the k best, from the hit lists [(id, score)] of the components (see the module text)."""
-    fused = {}
-    for hits in lists:
-        hits = hits[:POOL]
-        if not hits:
-            continue
-        if mode == "rank":
-            for rank, (chunk, _) in enumerate(hits, 1):
-                fused[chunk] = fused.get(chunk, 0.0) + 1.0 / (RRF_K + rank)
-        else:
-            scores = [score for _, score in hits]
-            low, high = min(scores), max(scores)
-            for chunk, score in hits:
-                fused[chunk] = fused.get(chunk, 0.0) + ((score - low) / (high - low) if high > low else 1.0)
-    return sorted(fused.items(), key=lambda item: (-item[1], item[0]))[:k]
+    """(components, mode): (["medcpt"], None) for "medcpt", (["medcpt"], "rat") for "medcpt.rat"."""
+    if name == "medcpt":
+        return ["medcpt"], None
+    base, dot, mode = name.partition(".")
+    if base == "medcpt" and dot and mode in MODES:
+        return ["medcpt"], mode
+    raise SystemExit(f"{name!r} is not a method: use medcpt, medcpt.{RATIONALE} (the model's reasoning as the query), "
+                     f"medcpt.{BALANCED} (equal numbers from each source) or medcpt.{RAG2} (the paper's whole retrieval step)")
 
 
 def search_files(index_report, method):
-    """{file name: SHA-256} of the index files a search by this method uses (a fusion: those of its components, "<component>/<file>")."""
-    components, mode = parse_method(method)
-    return {(n if mode is None else f"{c}/{n}"): f["sha256"] for c in components for n, f in index_report[c]["files"].items()}
+    """{file name: SHA-256} of the index files a search uses."""
+    parse_method(method)
+    return {n: f["sha256"] for n, f in index_report["medcpt"]["files"].items()}
 
 
-def search_problem(data, method, split, meta, index_report, question_sha):
-    """Why a saved search is not current (text), or None: other questions, another index, or (fusion) other component searches."""
+def search_problem(method, meta, index_report, question_sha):
+    """Why a saved search is not current (text), or None: other questions, another index, or other rationales."""
     if meta["question_file_sha256"] != question_sha:
         return "made from other questions"
     try:
@@ -86,13 +73,38 @@ def search_problem(data, method, split, meta, index_report, question_sha):
         return "an index it needs is not built"
     if meta["index_files"] != files:
         return "made with another index"
-    components, mode = parse_method(method)
-    if mode is not None:
-        path = lambda c: os.path.join(data, "processed", "retrieval", c, f"{split}.jsonl")      # noqa: E731
-        current = {c: file_sha256(path(c)) if os.path.isfile(path(c)) else None for c in components}
-        if meta.get("components") != current:
-            return "made from other searches of its components"
+    if parse_method(method)[1] in (RATIONALE, RAG2):
+        source = meta.get("rationales") or {}
+        if not os.path.isfile(source.get("file", "")) or file_sha256(source["file"]) != source.get("sha256"):
+            return "made from other rationales (the closed-book run changed or is gone)"
     return None
+
+
+def rerank(question, pool_hits, reranker, passages, k, batch_size=32):
+    """[(chunk id, cross-encoder score)], the k best of the pool [(id, score)] by the reranker's score; ties keep the pool order."""
+    ids = [c for c, _ in pool_hits]
+    scores = []
+    for i in range(0, len(ids), batch_size):
+        scores += reranker.score(question, [passages[c] for c in ids[i:i + batch_size]])
+    if len(scores) != len(ids):
+        raise SystemExit(f"the re-ranker returned {len(scores)} scores for {len(ids)} passages")
+    order = sorted(range(len(ids)), key=lambda i: (-scores[i], i))
+    return [(ids[i], scores[i]) for i in order[:k]]
+
+
+def rationale_query(text):
+    """The model's reply without its answer line(s): what is left is the reasoning, the query of a "rat" search."""
+    return ANSWER_LINE.sub("", text or "").strip()
+
+
+def load_rationales(path, questions):
+    """The reasoning of each question (in the order given) from a closed-book run's predictions.jsonl; every question needs one."""
+    replies = {r["id"]: r.get("raw_output") for r in read_jsonl(path)}
+    queries = [rationale_query(replies.get(q["id"])) for q in questions]
+    empty = [q["id"] for q, text in zip(questions, queries, strict=True) if not text]
+    if empty:
+        raise SystemExit(f"{path} has no reasoning for {len(empty)} questions (e.g. {empty[0]}): it must be a finished run of these questions")
+    return queries
 
 
 def read_ids(path):
@@ -100,70 +112,17 @@ def read_ids(path):
         return f.read().splitlines()
 
 
-class Bm25:
-    """A BM25 index written by build-index --encoder bm25. Use it in a with block (it keeps its files open)."""
-
-    def __init__(self, folder):
-        check_arrays()
-        with open(os.path.join(folder, "manifest.json"), encoding="utf-8") as f:
-            self.manifest = json.load(f)
-        with open(os.path.join(folder, "vocab.json"), encoding="utf-8") as f:
-            self.vocab = json.load(f)
-        self.ids = read_ids(os.path.join(folder, "ids.txt"))
-        self.k1, self.b, self.rows = self.manifest["k1"], self.manifest["b"], self.manifest["rows"]
-        self.files, self.views = [], {}
-        try:
-            for name, code in (("docs.bin", "I"), ("tfs.bin", "H"), ("lengths.bin", "I")):
-                handle = open(os.path.join(folder, name), "rb")      # noqa: SIM115 (closed by close())
-                self.files.append(handle)
-                self.views[name] = memoryview(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)).cast(code)
-            average = self.manifest["average_length"]
-            self.norm = [self.k1 * (1 - self.b + self.b * length / average) for length in self.views["lengths.bin"]]
-            if len(self.norm) != self.rows or len(self.ids) != self.rows:
-                raise SystemExit(f"{folder}: {len(self.norm)} lengths and {len(self.ids)} ids for {self.rows} rows")
-        except BaseException:
-            self.close()                                             # never leave the index files open (Windows locks them)
-            raise
-
-    def close(self):
-        for view in self.views.values():
-            mapped = view.obj
-            view.release()
-            mapped.close()
-        for handle in self.files:
-            handle.close()
-        self.views, self.files = {}, []
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        self.close()
-
-    def search(self, text, k):
-        """[(row, score)] of the k best chunks for the text, best first (ties: the lower row)."""
-        docs, tfs, norm, scores = self.views["docs.bin"], self.views["tfs.bin"], self.norm, {}
-        for term in set(tokenize(text)):
-            entry = self.vocab.get(term)
-            if entry is None:
-                continue
-            start, n = entry
-            idf = math.log(1 + (self.rows - n + 0.5) / (n + 0.5))
-            weight = idf * (self.k1 + 1)
-            for row, tf in zip(docs[start:start + n], tfs[start:start + n]):
-                scores[row] = scores.get(row, 0.0) + weight * tf / (tf + norm[row])
-        return heapq.nsmallest(k, scores.items(), key=lambda item: (-item[1], item[0]))
-
-
-def dense_search(matrix_path, vectors, k, block=100_000):
+def dense_search(matrix_path, vectors, k, block=100_000, start=0, stop=None):
     """(rows, scores): arrays (queries, k) of the k chunks with the largest inner product for each query vector, best first
-    (ties: the lower row). The float16 matrix is read in blocks, so it is never in memory whole."""
+    (ties: the lower row), among the rows start to stop (default all; the rows returned are numbered in the whole matrix). The
+    float16 matrix is read in blocks, so it is never in memory whole."""
     import numpy as np
     matrix = np.load(matrix_path, mmap_mode="r")
     queries = vectors.shape[0]
     best_scores, best_rows = np.full((queries, 0), -np.inf, np.float32), np.zeros((queries, 0), np.int64)
-    for start in range(0, matrix.shape[0], block):
-        part = np.asarray(matrix[start:start + block], dtype=np.float32)
+    stop = matrix.shape[0] if stop is None else stop
+    for first in range(start, stop, block):
+        part = np.asarray(matrix[first:min(first + block, stop)], dtype=np.float32)
         scores = vectors @ part.T
         take = min(k, scores.shape[1])
         rows = np.argpartition(-scores, take - 1, axis=1)[:, :take]
@@ -172,11 +131,20 @@ def dense_search(matrix_path, vectors, k, block=100_000):
         for q in np.nonzero((scores >= edge).sum(axis=1) > (chosen >= edge).sum(axis=1))[0]:     # a tie at the k-th place:
             rows[q] = np.argsort(-scores[q], kind="stable")[:take]                                 # keep the lower rows
         cand_scores = np.concatenate([best_scores, np.take_along_axis(scores, rows, 1)], axis=1)
-        cand_rows = np.concatenate([best_rows, rows + start], axis=1)
+        cand_rows = np.concatenate([best_rows, rows + first], axis=1)
         order = np.lexsort((cand_rows, -cand_scores), axis=1)[:, :k]
         best_scores, best_rows = np.take_along_axis(cand_scores, order, 1), np.take_along_axis(cand_rows, order, 1)
     del matrix
     return best_rows, best_scores
+
+
+def interleave(lists, k):
+    """The first k hits taking one from each list in turn (list 1 rank 1, list 2 rank 1, ..., list 1 rank 2, ...): equal numbers from
+    every list, give or take one."""
+    out = []
+    for rank in range(max((len(x) for x in lists), default=0)):
+        out += [x[rank] for x in lists if rank < len(x)]
+    return out[:k]
 
 
 def encode_queries(texts, encoder, batch_size=32):
@@ -197,8 +165,7 @@ def committed_index(data, method):
     report_path = os.path.join(data, "processed", "index", "report.json")
     if not os.path.isfile(report_path):
         raise SystemExit(f"{report_path} is not there: run python -m src.main build-index --encoder {method} first")
-    with open(report_path, encoding="utf-8") as f:
-        report = json.load(f)
+    report = read_json(report_path)
     if method not in report:
         raise SystemExit(f"{report_path} has no {method} section: run python -m src.main build-index --encoder {method}")
     folder = os.path.join(data, "processed", "index", method)
@@ -213,76 +180,75 @@ def index_report(data):
     path = os.path.join(data, "processed", "index", "report.json")
     if not os.path.isfile(path):
         raise SystemExit(f"{path} is not there: run python -m src.main build-index first")
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    return read_json(path)
 
 
 def retrieve_main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m src.main retrieve", description="Top chunks per question by BM25, MedCPT, BGE or a "
-                                 "fusion of them (data/processed/retrieval/<method>/<split>.jsonl); free, no model call.")
-    ap.add_argument("--method", required=True, help="bm25, medcpt, bge, or a fusion such as medcpt+bge.rank or bm25+medcpt+bge.score")
-    ap.add_argument("--split", default="validation", choices=SPLITS, help="the test split is never searched here")
-    ap.add_argument("--k", type=int, default=10, help="chunks kept per question (default 10; the components of a fusion need 100)")
+    ap = argparse.ArgumentParser(prog="python -m src.main retrieve", description="Top chunks per question by MedCPT: the question or the model's "
+                                 "reasoning as the query, one pooled search or one search per source (data/processed/retrieval/<method>/<split>.jsonl); "
+                                 "free, no model call.")
+    ap.add_argument("--method", required=True, help="medcpt (the question, one pooled search), medcpt.rat (the reasoning, with --rationales), "
+                    "medcpt.bal (the question, equal numbers from each source) or medcpt.rag2 (the paper's retrieval step, with --rationales)")
+    ap.add_argument("--split", default="validation", choices=SPLITS, help="validation (default) for every choice; test is searched whole, once, for the frozen retrieval setup")
+    ap.add_argument("--k", type=int, default=10, help="chunks kept per question (default 10; for medcpt.bal and medcpt.rag2 also the hits taken from each source)")
     ap.add_argument("--limit", type=int, help="only the first N questions (a quick check; the files then say so)")
-    ap.add_argument("--batch-size", type=int, default=32, help="medcpt, bge: questions encoded together")
+    ap.add_argument("--batch-size", type=int, default=32, help="questions encoded together")
+    ap.add_argument("--rationales", help="for medcpt.rat and medcpt.rag2: the predictions.jsonl of a finished closed-book run whose replies are the queries")
     ap.add_argument("--data", default="data")
     a = ap.parse_args(argv)
     if a.k < 1 or (a.limit is not None and a.limit < 1) or a.batch_size < 1:
         raise SystemExit("--k, --limit and --batch-size must be at least 1")
-    components, mode = parse_method(a.method)
+    if a.split == "test" and a.limit is not None:
+        raise SystemExit("--limit is not for the test split: it is searched whole, once")
+    _, mode = parse_method(a.method)
+    if (mode in (RATIONALE, RAG2)) != (a.rationales is not None):
+        raise SystemExit(f"--rationales goes with a rationale method (medcpt.{RATIONALE} or medcpt.{RAG2}), and only with it")
     log = get_logger("retrieve")
     questions = load_questions(a.data, "medqa", a.split)[:a.limit]
     question_sha = file_sha256(os.path.join(a.data, "processed", "medqa", f"{a.split}.jsonl"))
     texts, meta = [q["question"] for q in questions], {}
-    if mode is not None:
-        report, hits_by_component, used = index_report(a.data), [], {}
-        for c in components:
-            folder = os.path.join(a.data, "processed", "retrieval", c)
-            meta_path, hits_path = os.path.join(folder, f"{a.split}.json"), os.path.join(folder, f"{a.split}.jsonl")
-            if not (os.path.isfile(meta_path) and os.path.isfile(hits_path)):
-                raise SystemExit(f"no {c} search of the {a.split} questions: run retrieve --method {c} --split {a.split} --k {POOL} first")
-            with open(meta_path, encoding="utf-8") as f:
-                part = json.load(f)
-            problem = search_problem(a.data, c, a.split, part, report, question_sha)
-            why = problem or ("a partial search (--limit)" if part["limit"] is not None else
-                              f"only the top {part['k']} are kept" if part["k"] < POOL else None)
-            if why:
-                raise SystemExit(f"{meta_path} cannot be fused ({why}): run retrieve --method {c} --split {a.split} --k {POOL} "
-                                 "without --limit")
-            by_id = {r["id"]: [(h["id"], h["score"]) for h in r["hits"]] for r in read_jsonl(hits_path)}
-            if any(q["id"] not in by_id for q in questions):
-                raise SystemExit(f"{hits_path} does not hold the hits of every question")
-            hits_by_component.append(by_id)
-            used[c] = file_sha256(hits_path)
-        hits = [fuse([by_id[q["id"]] for by_id in hits_by_component], mode, a.k) for q in questions]
-        meta = {"components": used, "fusion": {"mode": mode, "pool": POOL, "rank_constant": RRF_K if mode == "rank" else None}}
-        files = search_files(report, a.method)
-    elif a.method == "bm25":
-        folder, section = committed_index(a.data, a.method)
-        with Bm25(folder) as index:
-            ids, found, start = index.ids, [], time.perf_counter()
-            for number, text in enumerate(texts, 1):
-                found.append(index.search(text, a.k))
-                if number % 100 == 0 or number == len(texts):
-                    log.info(f"bm25: {number}/{len(texts)} questions searched in {time.perf_counter() - start:.0f} s")
-        hits = [[(ids[row], score) for row, score in rows] for rows in found]
-        files = {n: f["sha256"] for n, f in section["files"].items()}
+    if mode in (RATIONALE, RAG2):
+        texts = load_rationales(a.rationales, questions)
+        meta = {"rationales": {"file": a.rationales, "sha256": file_sha256(a.rationales),
+                               "rule": "the closed-book reply without its answer lines"}}
+    folder, section = committed_index(a.data, "medcpt")
+    ids = read_ids(os.path.join(folder, "ids.txt"))
+    matrix = os.path.join(folder, "embeddings.npy")
+    encoder = QUERY_ENCODERS["medcpt"]()
+    vectors = encode_queries(texts, encoder, a.batch_size)
+    meta = {**meta, "query_encoder": encoder.describe()}
+    if mode in (BALANCED, RAG2):
+        per_source = {}
+        for source, (low, high) in section["row_ranges"].items():           # every source is searched on its own, k hits each
+            rows, scores = dense_search(matrix, vectors, a.k, start=low, stop=high)
+            per_source[source] = [[(ids[int(r)], float(s)) for r, s in zip(row, score, strict=True)]
+                                  for row, score in zip(rows, scores, strict=True)]
+        pools = [[per_source[source][i] for source in per_source] for i in range(len(questions))]
+        meta["balanced"] = {"sources": list(per_source), "hits_per_source": a.k}
+        if mode == BALANCED:
+            hits = [interleave(lists, a.k) for lists in pools]
+        else:
+            reranker = RERANKERS["medcpt"]()
+            candidates = [[hit for hits_of_source in lists for hit in hits_of_source] for lists in pools]
+            passages = load_passages(a.data, {c for cand in candidates for c, _ in cand})
+            hits, start_time = [], time.perf_counter()
+            for number, (q, cand) in enumerate(zip(questions, candidates, strict=True), 1):
+                hits.append(rerank(q["question"], cand, reranker, passages, a.k, a.batch_size))       # against the ORIGINAL question
+                if number % 100 == 0 or number == len(questions):
+                    log.info(f"{a.method}: {number}/{len(questions)} questions re-ranked in {time.perf_counter() - start_time:.0f} s")
+            meta["rerank"] = {"candidates_per_question": len(candidates[0]) if candidates else 0, "reranker": reranker.describe(),
+                              "query": "the original question text", "passage": "the chunk text"}
     else:
-        folder, section = committed_index(a.data, a.method)
-        ids = read_ids(os.path.join(folder, "ids.txt"))
-        encoder = QUERY_ENCODERS[a.method]()
-        vectors = encode_queries(texts, encoder, a.batch_size)
-        rows, scores = dense_search(os.path.join(folder, "embeddings.npy"), vectors, a.k)
-        hits = [[(ids[int(r)], float(s)) for r, s in zip(row, score)] for row, score in zip(rows, scores)]
-        meta = {"query_encoder": encoder.describe()}
-        files = {n: f["sha256"] for n, f in section["files"].items()}
+        rows, scores = dense_search(matrix, vectors, a.k)
+        hits = [[(ids[int(r)], float(s)) for r, s in zip(row, score, strict=True)] for row, score in zip(rows, scores, strict=True)]
+    files = {n: f["sha256"] for n, f in section["files"].items()}
     sources = dict(Counter(i.split("-")[0] for h in hits for i, _ in h))      # chunk ids start with their source
     out = os.path.join(a.data, "processed", "retrieval", a.method)
     write_jsonl(os.path.join(out, f"{a.split}.jsonl"),
-                [{"id": q["id"], "hits": [{"id": i, "score": round(s, 6)} for i, s in h]} for q, h in zip(questions, hits)])
+                [{"id": q["id"], "hits": [{"id": i, "score": round(s, 6)} for i, s in h]} for q, h in zip(questions, hits, strict=True)])
     write_json(os.path.join(out, f"{a.split}.json"),
                {"method": a.method, "split": a.split, "k": a.k, "questions": len(questions), "limit": a.limit,
-                "query": "the question text alone", "hits_by_source": sources, "index_files": files,
-                "question_file_sha256": question_sha, **meta})
+                "query": "the closed-book reply without its answer lines" if mode in (RATIONALE, RAG2) else "the question text alone",
+                "hits_by_source": sources, "index_files": files, "question_file_sha256": question_sha, **meta})
     log.info(f"{a.method}: top {a.k} for {len(questions)} {a.split} questions -> {out}; hits by source {sources}")
     return 0

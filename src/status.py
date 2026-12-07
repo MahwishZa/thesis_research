@@ -18,7 +18,7 @@ from src.retrieval.corpus import SOURCES
 from src.retrieval.retriever import search_problem
 from src.utils import file_sha256, get_logger
 
-INDEXES = ("medcpt", "bge", "bm25")
+INDEXES = ("medcpt",)
 
 
 def load(path):
@@ -90,7 +90,7 @@ def check_pipeline(data="data", results="results", quick=False):
         method, split = os.path.basename(os.path.dirname(meta_path)), os.path.basename(meta_path)[:-5]
         meta = load(meta_path)
         try:
-            problem = search_problem(data, method, split, meta, index, questions.get(split))
+            problem = search_problem(method, meta, index, questions.get(split))
         except SystemExit:
             problem = "not a method of this code"
         level = "PROBLEM" if problem else "TODO" if meta["limit"] else "ok"

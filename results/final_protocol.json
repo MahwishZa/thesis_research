@@ -1,66 +1,9 @@
 {
- "status": "FROZEN for the closed-book (LLM-only) test runs of Llama-3.1-8B, Mistral Small 3.2 and GPT-4o-mini only; nothing else is frozen",
- "frozen": "2026-12-04, by the researcher; her supervisor agreed to the closed-book test freeze (her word, 2026-12-04); GPT-4o-mini (gpt-4o-mini-2024-07-18) was added to this freeze after her word that the supervisor agreed; all three models run in one setting (temperature 0, seed 0, 1,024 output tokens)",
- "rule": "the test split is run once per frozen configuration; a run whose config_sha256 is not listed here is refused (src/pipelines/llm_only.py)",
- "runs": [
-  {
-   "system": "llm_only",
-   "dataset": "medqa",
-   "split": "test",
-   "model": "llama-3.1-8b-instruct",
-   "prompt": "rag2_cot_v1",
-   "model_settings": {
-    "id": "meta-llama/llama-3.1-8b-instruct",
-    "temperature": 0.0,
-    "seed": 0,
-    "max_tokens": 1024,
-    "route": [
-     "deepinfra/fp8"
-    ]
-   },
-   "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
-   "config_sha256": "9ae125ea32bd4bb17aa2ca2de60e43c8333a1ddca212bc0c0ef89c499d4e3918"
-  },
-  {
-   "system": "llm_only",
-   "dataset": "medqa",
-   "split": "test",
-   "model": "mistral-small-3.2-24b-instruct",
-   "prompt": "rag2_cot_v1",
-   "model_settings": {
-    "id": "mistralai/mistral-small-3.2-24b-instruct",
-    "temperature": 0.0,
-    "seed": 0,
-    "max_tokens": 1024,
-    "route": [
-     "deepinfra/fp8/flex"
-    ]
-   },
-   "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
-   "config_sha256": "60c439229cf0b525a0591eaa580bea8604562373ad886fad133fff43acbcb8ce"
-  },
-  {
-   "system": "llm_only",
-   "dataset": "medqa",
-   "split": "test",
-   "model": "gpt-4o-mini-2024-07-18",
-   "prompt": "rag2_cot_v1",
-   "model_settings": {
-    "id": "openai/gpt-4o-mini-2024-07-18",
-    "temperature": 0.0,
-    "seed": 0,
-    "max_tokens": 1024,
-    "route": [
-     "openai"
-    ]
-   },
-   "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
-   "config_sha256": "3b9d1193519a8ca25c7e3b2ba55f5754f4cad98b2c6f39e0ff767888914e7483"
-  }
- ],
- "not_frozen": [
-  "baseline_rag (every retrieval method, k and model)",
-  "proposed_rag"
- ],
- "answer_rule_note": "The answer-reading rule is not part of the fingerprint. The rule was widened after the closed-book test runs (the letter after the last \"Answer:\" anywhere in the reply is read when no line-start label or \"answer is\" phrase is found), and the one widened rule is used for every experiment; the thesis must state this. No reply was changed or asked again."
+  "status": "NOTHING FROZEN. The research was restarted on 2026-12-07 and the earlier test configurations (old library, old limit of 1,024 output tokens) are discarded; new configurations are frozen only after validation and after the supervisor agrees.",
+  "rule": "the test split is run once per frozen configuration; a run whose config_sha256 is not listed here is refused (src/pipelines/llm_only.py)",
+  "runs": [],
+  "not_frozen": [
+    "everything"
+  ],
+  "answer_rule_note": "The answer-reading rule is not part of the fingerprint. It is frozen with the plan before the first run of the restart (src/pipelines/llm_only.py, STUDY_RULE) and is not changed afterwards; the thesis must state that an earlier version of the study widened it after seeing test results and was discarded."
 }

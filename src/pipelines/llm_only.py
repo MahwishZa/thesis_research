@@ -23,7 +23,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 from src.data.preprocessing import DATASETS, load_questions, question_file
-from src.utils import get_logger, load_env, read_jsonl, repair_jsonl, text_sha256, write_json
+from src.utils import get_logger, load_env, read_json, read_jsonl, repair_jsonl, text_sha256, write_json
 from src.models.model import MODELS, ApiError, Client, Refused
 
 PAPER_PROMPT = ("The following are multiple choice questions about medical knowledge. Solve them in a step-by-step fashion, "
@@ -87,15 +87,13 @@ def check_test_lock(results, settings, out_dir):
     if not os.path.isfile(path):
         raise SystemExit("the test split is locked: freeze the final configurations in results/final_protocol.json first "
                          "(their config_sha256 values come from --dry-run)")
-    with open(path, encoding="utf-8") as f:
-        frozen = {r.get("config_sha256") for r in json.load(f).get("runs", [])}
+    frozen = {r.get("config_sha256") for r in read_json(path).get("runs", [])}
     if config_sha256(settings) not in frozen:
         raise SystemExit(f"the test split is locked: config {config_sha256(settings)[:12]}... is not in {path}")
     info = os.path.join(out_dir, "run.json")
     if os.path.isfile(info):
-        with open(info, encoding="utf-8") as f:
-            if json.load(f).get("status") == "complete":
-                raise SystemExit(f"{out_dir}: this test run is complete; a test run is done once")
+        if read_json(info).get("status") == "complete":
+            raise SystemExit(f"{out_dir}: this test run is complete; a test run is done once")
 
 
 def record_run(registry, settings, out_dir, status, answered, total):
@@ -123,8 +121,7 @@ def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None, m
     pred_path, info_path = os.path.join(out_dir, "predictions.jsonl"), os.path.join(out_dir, "run.json")
     os.makedirs(out_dir, exist_ok=True)
     if os.path.exists(info_path):
-        with open(info_path, encoding="utf-8") as f:
-            before = json.load(f)["settings"]
+        before = read_json(info_path)["settings"]
         changed = [k for k in settings if before.get(k) != settings[k]]
         if changed:
             raise SystemExit(f"{out_dir} holds a run with other settings ({', '.join(changed)}): finish it as it was, or delete the folder")
@@ -197,10 +194,11 @@ def llm_only_main(argv=None):
                                  "question of one set with the base paper's prompt.")
     ap.add_argument("--model", required=True, choices=sorted(MODELS))
     ap.add_argument("--dataset", default="medqa", choices=sorted(DATASETS))
-    ap.add_argument("--split", default="validation", choices=["validation", "test"],
-                    help="validation for every choice (default); test only for configurations frozen in results/final_protocol.json")
+    ap.add_argument("--split", default="validation", choices=["train", "validation", "test"],
+                    help="validation for every choice (default); train only to check the answer format and to make the filter's training "
+                         "data (never to evaluate); test only for configurations frozen in results/final_protocol.json")
     ap.add_argument("--workers", type=int, default=1, help="questions asked at the same time (default 1)")
-    ap.add_argument("--limit", type=int, help="validation only: ask no more than this many questions in all (a short, cheap check; the same command without it finishes the run)")
+    ap.add_argument("--limit", type=int, help="train or validation only: ask no more than this many questions in all (a short, cheap check; the same command without it finishes the run)")
     ap.add_argument("--allow-paid", action="store_true", help="allow the calls, which cost credit")
     ap.add_argument("--dry-run", action="store_true", help="print the first two prompts; no call, no key needed")
     ap.add_argument("--data", default="data")
@@ -209,7 +207,7 @@ def llm_only_main(argv=None):
     a = ap.parse_args(argv)
     log = get_logger("llm-only")
     if a.limit is not None and (a.limit < 1 or a.split == "test"):
-        raise SystemExit("--limit must be at least 1 and is for the validation split only: the test split is run whole, once")
+        raise SystemExit("--limit must be at least 1 and is not for the test split: the test split is run whole, once")
     questions = load_questions(a.data, a.dataset, a.split)
     qpath = question_file(a.data, a.dataset, a.split)
     settings = {"system": "llm_only", "dataset": a.dataset, "split": a.split, "questions": qpath.replace("\\", "/"),

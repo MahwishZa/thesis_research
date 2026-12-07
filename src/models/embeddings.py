@@ -2,21 +2,17 @@
 
 MedCPT (Jin et al. 2023, Bioinformatics 39(11):btad651): two BERT-base encoders trained contrastively on PubMed search logs, one
 for articles and one for queries. Following the model cards (ncbi/MedCPT-Article-Encoder, ncbi/MedCPT-Query-Encoder): an article
-is given as a [title, text] pair and cut at 512 tokens, a query is cut at 64 tokens, and a text's embedding is the vector of the
+is given as a [title, text] pair and cut at 512 tokens, and a text's embedding is the vector of the
 first ([CLS]) token of the last layer (768 numbers). Article and query embeddings are compared by inner product, as in MedCPT's
 own retrieval and in the base paper's corpus notebook (a flat inner-product index).
-
-BGE (Xiao et al. 2023, BAAI/bge-large-en-v1.5, 335 million parameters, 1,024 numbers per text; the researcher chose the large size and
-dropped E5) is the general-purpose encoder of the retrieval comparison. Following its model card (◻ read from memory: the sandbox
-cannot reach Hugging Face): its search instruction goes before a QUESTION only, passages are given as they are, the vector is the
-first ([CLS]) vector scaled to length 1 (so the inner product is the cosine), and texts are cut at 512 tokens.
 
 On a GPU the encoders run in half precision (float16) for speed; the precision is recorded with the index. torch and
 transformers are imported only when an encoder is built, so the rest of the code (and its tests) does not need them."""
 import os
 
 MEDCPT = {"article": "ncbi/MedCPT-Article-Encoder", "query": "ncbi/MedCPT-Query-Encoder", "dim": 768,
-          "max_tokens": {"article": 512, "query": 64}}
+          "max_tokens": {"article": 512, "query": 512}}       # the authors' retriever (dmis-lab/RAG2 retriever/query_encode.py, max_length=512) cuts
+                                                                    # every query at 512 tokens: a reasoning query is long (the model card's 64 is for short queries)
 REVISION = {"article": None, "query": None}      # the model commits, to pin from the first download (None: the latest)
 
 
@@ -71,59 +67,40 @@ class MedCPT:
         return vectors.to(self.torch.float16).cpu().numpy().astype("<f2").tobytes()
 
 
-DENSE = {"bge": {"repo": "BAAI/bge-large-en-v1.5", "pooling": "cls", "dim": 1024,
-                 "query_prefix": "Represent this sentence for searching relevant passages: ", "document_prefix": ""}}
-DENSE_MAX_TOKENS = 512
+CROSS_ENCODER = {"repo": "ncbi/MedCPT-Cross-Encoder", "max_tokens": 512}
 
 
-def prefixed(name, kind, texts):
-    """The texts with the model's own prefix for a "query" or a "document" (a passage)."""
-    prefix = DENSE[name]["query_prefix" if kind == "query" else "document_prefix"]
-    return [prefix + t for t in texts]
+class MedCPTCrossEncoder:
+    """The MedCPT cross-encoder (Jin et al. 2023): reads a [question, passage] pair together and returns one relevance number
+    (the logit; higher = more relevant). Following its model card (read through a web search, not run here): a sequence
+    classification model, pairs cut at 512 tokens. On a GPU it runs in float16; the precision is recorded with the search."""
+    name = "medcpt-cross-encoder"
 
-
-class DenseEncoder:
-    """BGE (name "bge") as a "query" or a "document" encoder. encode(items) returns little-endian float16 bytes, one row of
-    1,024 numbers per item, scaled to length 1; a passage is the chunk text alone (no title)."""
-    def __init__(self, name, kind="document", device=None):
+    def __init__(self, device=None):
         import torch
         from huggingface_hub import hf_hub_download
-        from transformers import AutoModel, AutoTokenizer
-        if name not in DENSE or kind not in ("query", "document"):
-            raise SystemExit(f"unknown encoder {name!r} / {kind!r}")
-        self.torch, self.name, self.kind, self.cfg = torch, name, kind, DENSE[name]
-        self.dim = self.cfg["dim"]
-        self.tokenizer = AutoTokenizer.from_pretrained(self.cfg["repo"])
-        self.model = AutoModel.from_pretrained(self.cfg["repo"]).eval()
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer
+        self.torch, self.repo = torch, CROSS_ENCODER["repo"]
+        self.tokenizer = AutoTokenizer.from_pretrained(self.repo)
+        self.model = AutoModelForSequenceClassification.from_pretrained(self.repo).eval()
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         if self.device == "cuda":
             self.model.half()
         self.model.to(self.device)
         self.precision = "float16" if self.device == "cuda" else "float32"
-        self.revision = revision_from_path(hf_hub_download(self.cfg["repo"], "config.json"))
+        self.revision = revision_from_path(hf_hub_download(self.repo, "config.json"))
         self.gpu = torch.cuda.get_device_name(0) if self.device == "cuda" else None
 
-    def document_input(self, chunk):
-        return chunk["text"]
-
     def describe(self):
-        return {"encoder": self.name, "model": self.cfg["repo"], "revision": self.revision, "device": self.device, "gpu": self.gpu,
-                "precision": self.precision, "max_tokens": DENSE_MAX_TOKENS, "dim": self.dim,
-                "vector": f"{self.cfg['pooling']} pooling, length 1; inner product", "input": "question" if self.kind == "query" else "passage text"}
+        return {"encoder": self.name, "model": self.repo, "revision": self.revision, "device": self.device, "gpu": self.gpu,
+                "precision": self.precision, "max_tokens": CROSS_ENCODER["max_tokens"], "input": "[question, passage text]"}
 
-    def encode(self, items):
-        torch = self.torch
-        with torch.no_grad():
-            batch = self.tokenizer(prefixed(self.name, self.kind, items), truncation=True, padding=True, return_tensors="pt",
-                                   max_length=DENSE_MAX_TOKENS).to(self.device)
-            hidden = self.model(**batch).last_hidden_state.float()
-            if self.cfg["pooling"] == "cls":
-                vectors = hidden[:, 0, :]
-            else:
-                mask = batch["attention_mask"].unsqueeze(-1).float()
-                vectors = (hidden * mask).sum(dim=1) / mask.sum(dim=1)
-            vectors = torch.nn.functional.normalize(vectors, dim=-1)
-            norms = vectors.norm(dim=-1)
-            if not ((norms > 0.99) & (norms < 1.01)).all() or not torch.isfinite(vectors.to(torch.float16)).all():
-                raise SystemExit("an embedding is not a finite vector of length 1; nothing more was written")
-        return vectors.to(torch.float16).cpu().numpy().astype("<f2").tobytes()
+    def score(self, query, passages):
+        """One relevance number per passage for the question, in the order given."""
+        with self.torch.no_grad():
+            batch = self.tokenizer([[query, p] for p in passages], truncation=True, padding=True, return_tensors="pt",
+                                   max_length=CROSS_ENCODER["max_tokens"]).to(self.device)
+            logits = self.model(**batch).logits.squeeze(dim=1).float()
+            if not self.torch.isfinite(logits).all():
+                raise SystemExit("a cross-encoder score is not a finite number; nothing was written")
+        return logits.cpu().tolist()

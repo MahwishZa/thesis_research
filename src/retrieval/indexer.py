@@ -1,6 +1,6 @@
-"""The dense index of the retrieval corpus: one embedding per chunk, made by an article encoder (MedCPT, src/models/embeddings.py).
+"""The dense index of the retrieval corpus: one embedding per chunk, made by the MedCPT article encoder (src/models/embeddings.py).
 
-  python -m src.main build-index [--sources textbooks,cpg,pubmed] [--batch-size 32] [--benchmark N] [--restart]
+  python -m src.main build-index [--sources textbooks,cpg,pubmed,pmc] [--batch-size 32] [--benchmark N] [--restart]
 
   data/processed/index/<encoder>/embeddings.npy   one float16 row per chunk (rows × the encoder's dimension), in the order of ids.txt    (git-ignored)
   data/processed/index/<encoder>/ids.txt          the chunk ids, one per line: the sources in the order given, each in file order
@@ -16,50 +16,22 @@ with the next chunk. A partial index made from other inputs (another corpus or e
 stops and --restart discards it. --benchmark N encodes N chunks spread evenly over the corpus, prints the speed and the estimated
 time for the whole corpus, and writes nothing.
 
-BM25 (--encoder bm25, Robertson and Zaragoza 2009, with Lucene's idf; no library): an inverted index of the chunk texts in
-data/processed/index/bm25/ (vocab.json, docs.bin, tfs.bin, lengths.bin, ids.txt, manifest.json, git-ignored): per term the rows of
-the chunks that contain it and the term's count there. Tokens: lower-case words (letters and digits) without the stop words below, no stemming.
-
 The matrix is a standard NumPy .npy file (format 1.0), written here with the standard library, so numpy.load(path, mmap_mode="r")
 opens it without reading it all into memory."""
 import argparse
 import ast
-import json
 import os
-import re
 import struct
-import sys
 import time
-from array import array
-from collections import Counter
 
-from src.models.embeddings import DenseEncoder, MedCPT
+from src.models.embeddings import MedCPT
 from src.retrieval.corpus import SOURCES, corpus_inputs, read_chunks
-from src.utils import file_sha256, get_logger, update_json, write_json, write_text
+from src.utils import file_sha256, get_logger, read_json, update_json, write_json, write_text
 
-ENCODERS = {"medcpt": lambda: MedCPT("article"), "bge": lambda: DenseEncoder("bge", "document")}
+ENCODERS = {"medcpt": lambda: MedCPT("article")}
 DTYPE = "<f2"                                        # float16, little-endian: 2 bytes per number
 MAGIC = b"\x93NUMPY\x01\x00"
 PROGRESS_EVERY = 50_000
-BM25 = {"k1": 1.2, "b": 0.75}                        # Lucene's defaults
-STOPWORDS = frozenset("""a about above after again against all also am an and any are as at be because been before being below between
-both but by can could did do does doing down during each few for from further had has have having he her here hers herself him himself
-his how i if in into is it its itself just me more most my myself no nor not now of off on once only or other our ours ourselves out
-over own same she should so some such than that the their theirs them themselves then there these they this those through to too
-under until up very was we were what when where which while who whom why will with would you your yours yourself yourselves""".split())
-WORD = re.compile(r"\w+")
-
-
-def tokenize(text):
-    """The BM25 tokens of a text: lower-case words (letters, digits, underscore) without the stop words."""
-    return [t for t in WORD.findall(text.lower()) if t not in STOPWORDS]
-
-
-def check_arrays():
-    if sys.byteorder != "little" or array("I").itemsize != 4 or array("H").itemsize != 2:
-        raise SystemExit("the BM25 files assume little-endian 4-byte and 2-byte integers")
-
-
 def npy_header(rows, dim):
     """The header of a NumPy format 1.0 file for a (rows, dim) float16 matrix, padded with spaces to a multiple of 64 bytes."""
     text = "{'descr': '%s', 'fortran_order': False, 'shape': (%d, %d), }" % (DTYPE, rows, dim)
@@ -154,55 +126,11 @@ def encode_rows(data, sources, ids, done, encoder, batch_size, path, log):
     return encoded, time.perf_counter() - start
 
 
-def build_bm25(data, sources, inputs, ids, ranges, log):
-    """Writes the BM25 index of the chunk texts (rows as in ids) and its report section; returns the report path."""
-    check_arrays()
-    folder = os.path.join(data, "processed", "index", "bm25")
-    os.makedirs(folder, exist_ok=True)
-    manifest_path = os.path.join(folder, "manifest.json")
-    if os.path.isfile(manifest_path):
-        os.remove(manifest_path)                         # an unfinished build must not look finished
-    postings, lengths = {}, array("I")
-    for row, (_, chunk) in enumerate(read_chunks(data, sources)):
-        tokens = tokenize(chunk["text"])
-        lengths.append(len(tokens))
-        for term, count in Counter(tokens).items():
-            entry = postings.get(term)
-            if entry is None:
-                entry = postings[term] = (array("I"), array("H"))
-            entry[0].append(row)
-            entry[1].append(min(count, 65535))
-        if (row + 1) % 100_000 == 0:
-            log.info(f"{row + 1:,} of {len(ids):,} chunks tokenised; {len(postings):,} terms")
-    vocab, offset = {}, 0
-    with open(os.path.join(folder, "docs.bin"), "wb") as docs, open(os.path.join(folder, "tfs.bin"), "wb") as tfs:
-        for term in sorted(postings):
-            rows, counts = postings.pop(term)
-            rows.tofile(docs)
-            counts.tofile(tfs)
-            vocab[term] = [offset, len(rows)]
-            offset += len(rows)
-    with open(os.path.join(folder, "lengths.bin"), "wb") as f:
-        lengths.tofile(f)
-    write_json(os.path.join(folder, "vocab.json"), vocab)
-    write_text(os.path.join(folder, "ids.txt"), "".join(i + "\n" for i in ids))
-    manifest = {"method": "bm25", **BM25, "idf": "ln(1 + (N - df + 0.5) / (df + 0.5))", "sources": sources, "corpus": inputs,
-                "tokens": "lower-case \\w+ words, no stemming, stop words removed", "stopwords": len(STOPWORDS), "rows": len(ids),
-                "row_ranges": ranges, "terms": len(vocab), "postings": offset, "average_length": sum(lengths) / max(len(lengths), 1)}
-    write_json(manifest_path, manifest)
-    names = ("docs.bin", "tfs.bin", "lengths.bin", "vocab.json", "ids.txt")
-    section = {**manifest, "files": {n: {"file": f"processed/index/bm25/{n}", "sha256": file_sha256(os.path.join(folder, n))} for n in names}}
-    path = os.path.join(data, "processed", "index", "report.json")
-    update_json(path, "bm25", section)
-    log.info(f"bm25: {len(vocab):,} terms, {offset:,} postings -> {folder}; report -> {path}")
-    return path
-
-
 def build_index_main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m src.main build-index", description="Dense index of the corpus: one MedCPT embedding "
-                                 "per chunk (data/processed/index/<encoder>/), with its section of data/processed/index/report.json.")
-    ap.add_argument("--encoder", default="medcpt", choices=sorted(ENCODERS) + ["bm25"], help="medcpt (dense) or bm25 (words)")
-    ap.add_argument("--sources", default=",".join(SOURCES), help="the corpus sources, in row order (default: textbooks,cpg,pubmed)")
+    ap = argparse.ArgumentParser(prog="python -m src.main build-index", description="Index of the corpus: one MedCPT embedding per chunk "
+                                 "(data/processed/index/<encoder>/), with its section of data/processed/index/report.json.")
+    ap.add_argument("--encoder", default="medcpt", choices=sorted(ENCODERS), help="medcpt (the base paper's retriever)")
+    ap.add_argument("--sources", default=",".join(SOURCES), help="the corpus sources, in row order (default: textbooks,cpg,pubmed,pmc)")
     ap.add_argument("--batch-size", type=int, default=32, help="chunks encoded together (default 32; lower it if the GPU runs out of memory)")
     ap.add_argument("--benchmark", type=int, metavar="N", help="encode N chunks spread over the corpus, print the speed, write nothing")
     ap.add_argument("--restart", action="store_true", help="discard a partial index made from other inputs and start again")
@@ -216,9 +144,6 @@ def build_index_main(argv=None):
         raise SystemExit("--batch-size and --benchmark must be at least 1")
     inputs = corpus_inputs(a.data, sources)
     ids, ranges = row_ranges(a.data, sources, inputs)
-    if a.encoder == "bm25":
-        build_bm25(a.data, sources, inputs, ids, ranges, log)
-        return 0
     encoder = ENCODERS[a.encoder]()
     if a.benchmark is not None:
         benchmark(a.data, sources, len(ids), a.benchmark, encoder, a.batch_size, log)
@@ -230,8 +155,7 @@ def build_index_main(argv=None):
                 "rows": len(ids), "dim": encoder.dim, "dtype": f"float16 ({DTYPE})", "row_ranges": ranges}
     earlier = None
     if os.path.isfile(paths["manifest.json"]):
-        with open(paths["manifest.json"], encoding="utf-8") as f:
-            earlier = json.load(f)
+        earlier = read_json(paths["manifest.json"])
     if os.path.isfile(paths["embeddings.npy"]) and earlier != manifest:
         if not a.restart:
             raise SystemExit(f"{folder} holds an index made from other inputs or another encoder; run with --restart to discard it")

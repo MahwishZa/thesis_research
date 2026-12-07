@@ -24,6 +24,15 @@ def read_jsonl(path):
         return [json.loads(line) for line in f if line.strip()]
 
 
+def read_json(path):
+    """The JSON in a file; a missing or damaged file stops the command and names the file (a half-written file is a rebuild, not a traceback)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"{path} cannot be read as JSON ({e}); restore it from Git or make it again with the command that writes it") from e
+
+
 def write_atomic(path, fill):
     """Writes the whole file or nothing: `fill(f)` writes into a temporary file in the same folder, which then replaces `path`.
     Always LF line endings."""
@@ -61,8 +70,7 @@ def update_json(path, key, value):
     """Sets one key of a JSON object file (created when missing) and keeps the others: the sections of a report."""
     obj = {}
     if os.path.isfile(path):
-        with open(path, encoding="utf-8") as f:
-            obj = json.load(f)
+        obj = read_json(path)
     obj[key] = value
     write_json(path, obj)
 
@@ -80,6 +88,24 @@ def repair_jsonl(path):
     with open(path, "r+b") as f:
         f.truncate(keep)
     return len(data) - keep
+
+
+def resume_checkpoint(path, key, ids):
+    """The records already saved in the checkpoint file `path` for the first questions `ids`, so an interrupted job goes on where it stopped.
+    The file is JSONL: its first line is {"key": key} (what the job is: its inputs and settings), then one record {"id": ..., ...} per
+    question in order. A checkpoint of another job (other key), or whose questions are not the first ones, is started again; a half-written
+    last line is cut. Creates the file with its first line when there is nothing to resume. Returns the saved records."""
+    repair_jsonl(path)
+    if os.path.isfile(path):
+        lines = read_jsonl(path)
+        if lines and lines[0].get("key") == key:
+            rows = lines[1:]
+            if [r["id"] for r in rows] == ids[:len(rows)]:
+                return rows
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps({"key": key}) + "\n")
+    return []
 
 
 def file_digest(path, algorithm="sha256"):
@@ -113,15 +139,6 @@ def clean_text(text):
     return re.sub(r"\s+", " ", _normalised(text)).strip()
 
 
-def clean_lines(text):
-    """Like clean_text, but the line structure is kept for chunking: line breaks stay, spaces and tabs inside a line become one
-    space, lines are trimmed, and two or more line breaks in a row (a paragraph break) become one blank line.
-    " ".join(clean_lines(t).split()) == clean_text(t)."""
-    text = _normalised(str(text).replace("\r\n", "\n").replace("\r", "\n"))
-    lines = [re.sub(r"[^\S\n]+", " ", line).strip() for line in text.split("\n")]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
-
-
 NETWORK_ERRORS = (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError)
 RETRY_STATUS = {408, 429, 500, 502, 503, 504}
 
@@ -129,6 +146,8 @@ RETRY_STATUS = {408, 429, 500, 502, 503, 504}
 def retrying(call, tries=4, log=None):
     """call() with up to `tries` attempts, waiting 2, 4, 8 ... seconds between them, for network failures (a cut connection, a
     timeout, a busy server). An HTTP error that retrying cannot fix (404, 403 ...) and errors on this computer are raised at once."""
+    if tries < 1:
+        raise ValueError("tries must be at least 1")
     for attempt in range(tries):
         try:
             return call()
@@ -142,6 +161,7 @@ def retrying(call, tries=4, log=None):
         if log:
             log.warning(f"network failure; attempt {attempt + 2} of {tries} in {wait} s")
         time.sleep(wait)
+    raise AssertionError("unreachable: the last attempt returns or raises")
 
 
 def fetch(url, path, resume=False, log=None):
@@ -195,11 +215,15 @@ def url_download(folder, url, pin, refresh, log):
     return path, entry
 
 
-def http_text(url):
+def http_bytes(url):
     def get():
         with urllib.request.urlopen(url, timeout=120) as r:
-            return r.read().decode("utf-8")
+            return r.read()
     return retrying(get)
+
+
+def http_text(url):
+    return http_bytes(url).decode("utf-8")
 
 
 def http_json(url):

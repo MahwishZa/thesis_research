@@ -1,0 +1,194 @@
+{
+  "rules": {
+    "starts_lower_case": "the first character of the chunk is a lower-case letter (cut in the middle of a sentence)",
+    "ends_without_closing_punctuation": "the last character is not one of .!?:;)\"'",
+    "with_markdown_heading": "a run of # signs followed by a space (a markdown heading)",
+    "start_with_the_previous_chunks_last_words": "the first 8 words occur in the chunk before (the overlap)",
+    "glued_looking_words": "rare words (under 20 uses) made of a function word and a frequent word (over 99 uses): a heuristic"
+  },
+  "corpus": {
+    "textbooks": "feb16ec47eeeafa5ed5780ef83914a9da4501e70d3e2d6bd9d0dc75ceed219db",
+    "cpg": "7b413c9c0f107182c08f483a86a358c8ec01dd8331cac44c74fb8a76cd32b3d7",
+    "pubmed": "6be8a75fb1d33b4763204200d980cfb32947f50b41fa663fd056a7d7c48a461a"
+  },
+  "sources": {
+    "textbooks": {
+      "chunks": 136072,
+      "starts_lower_case": 4545,
+      "ends_without_closing_punctuation": 14715,
+      "under_20_words": 116,
+      "with_markdown_heading": 9,
+      "start_with_the_previous_chunks_last_words": 73185,
+      "first_ids_lower_case": [
+        "textbook-anatomy_gray-00620",
+        "textbook-anatomy_gray-00759",
+        "textbook-anatomy_gray-00760",
+        "textbook-anatomy_gray-01040",
+        "textbook-anatomy_gray-01138"
+      ],
+      "words": 14506164,
+      "glued_looking_words": 3782,
+      "most_frequent_glued_looking_words": [
+        [
+          "orringer",
+          18
+        ],
+        [
+          "ofobstetricians",
+          16
+        ],
+        [
+          "ingeneral",
+          16
+        ],
+        [
+          "offunction",
+          16
+        ],
+        [
+          "inevident",
+          16
+        ],
+        [
+          "ofthese",
+          13
+        ],
+        [
+          "inexcitable",
+          13
+        ],
+        [
+          "foration",
+          13
+        ],
+        [
+          "thepatient",
+          12
+        ],
+        [
+          "inadults",
+          12
+        ]
+      ]
+    },
+    "cpg": {
+      "chunks": 605868,
+      "starts_lower_case": 463591,
+      "ends_without_closing_punctuation": 544553,
+      "under_20_words": 75,
+      "with_markdown_heading": 304061,
+      "start_with_the_previous_chunks_last_words": 569019,
+      "first_ids_lower_case": [
+        "cpg-CPG_128_Total_Articles-0000003-00000",
+        "cpg-CPG_128_Total_Articles-0000004-00000",
+        "cpg-CPG_128_Total_Articles-0000005-00000",
+        "cpg-CPG_128_Total_Articles-0000006-00000",
+        "cpg-CPG_128_Total_Articles-0000007-00000"
+      ],
+      "words": 73990612,
+      "glued_looking_words": 2219,
+      "most_frequent_glued_looking_words": [
+        [
+          "attatct",
+          19
+        ],
+        [
+          "atagggg",
+          18
+        ],
+        [
+          "inperson",
+          18
+        ],
+        [
+          "inservice",
+          17
+        ],
+        [
+          "isentropic",
+          17
+        ],
+        [
+          "tochild",
+          16
+        ],
+        [
+          "tonight",
+          16
+        ],
+        [
+          "attgtct",
+          16
+        ],
+        [
+          "assyria",
+          15
+        ],
+        [
+          "fortran",
+          15
+        ]
+      ]
+    },
+    "pubmed": {
+      "chunks": 637937,
+      "starts_lower_case": 913,
+      "ends_without_closing_punctuation": 131,
+      "under_20_words": 6381,
+      "with_markdown_heading": 38,
+      "start_with_the_previous_chunks_last_words": 212181,
+      "from_2025_on": 633302,
+      "first_ids_lower_case": [
+        "pubmed-41326971-00000",
+        "pubmed-41326974-00000",
+        "pubmed-41327508-00000",
+        "pubmed-41328482-00000",
+        "pubmed-41328831-00000"
+      ],
+      "words": 61056116,
+      "glued_looking_words": 990,
+      "most_frequent_glued_looking_words": [
+        [
+          "islanding",
+          17
+        ],
+        [
+          "forewing",
+          16
+        ],
+        [
+          "andsystem",
+          15
+        ],
+        [
+          "foraged",
+          14
+        ],
+        [
+          "insilico",
+          13
+        ],
+        [
+          "bycatch",
+          12
+        ],
+        [
+          "influxes",
+          11
+        ],
+        [
+          "inshore",
+          11
+        ],
+        [
+          "inauthenticity",
+          11
+        ],
+        [
+          "inappropriateness",
+          10
+        ]
+      ]
+    }
+  }
+}

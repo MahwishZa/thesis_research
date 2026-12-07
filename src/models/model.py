@@ -6,7 +6,7 @@ The models of this study (agreed by the researcher, 2026-12-03; the third model 
   gpt-4o-mini-2024-07-18         OpenAI; the small model of the GPT-4o family, a cheaper stand-in for the base paper's GPT-4o backbone
                                  (GPT-4o itself costs about $7 per closed-book test run, more than the budget; a reported deviation;
                                  the dated snapshot is pinned so that the model cannot change under the study)
-All three run in the same setting: temperature 0, seed 0, at most 1,024 output tokens (the researcher: "the GPT-4o model must run in
+All three run in the same setting: temperature 0, seed 0, at most 2,048 output tokens (the paper states no limit; the researcher, 2026-12-07: "extend the limit to one that is suitable for strong LLMs"; the researcher: "the GPT-4o model must run in
 the same setting as the other two LLMs"; then "Use gpt-4o-mini instead")
 Each model is pinned to one host endpoint ("route", with no fallback), so that every answer of a run comes from the same host
 and precision. The researcher chose fp8 hosts with seed support for the two open models (2026-12-04: "Yes, fp8 for all three"),
@@ -33,11 +33,11 @@ CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 MODELS_URL = "https://openrouter.ai/api/v1/models"
 MODELS = {
     # Pinned endpoints and their prices per million tokens in / out (her listing, 2026-12-04); the host is also recorded per answer.
-    "llama-3.1-8b-instruct": {"id": "meta-llama/llama-3.1-8b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 1024,
+    "llama-3.1-8b-instruct": {"id": "meta-llama/llama-3.1-8b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 2048,
                               "route": ["deepinfra/fp8"]},                                # $0.02 / $0.04
-    "mistral-small-3.2-24b-instruct": {"id": "mistralai/mistral-small-3.2-24b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 1024,
+    "mistral-small-3.2-24b-instruct": {"id": "mistralai/mistral-small-3.2-24b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 2048,
                                        "route": ["deepinfra/fp8/flex"]},                  # $0.06 / $0.16
-    "gpt-4o-mini-2024-07-18": {"id": "openai/gpt-4o-mini-2024-07-18", "temperature": 0.0, "seed": 0, "max_tokens": 1024,
+    "gpt-4o-mini-2024-07-18": {"id": "openai/gpt-4o-mini-2024-07-18", "temperature": 0.0, "seed": 0, "max_tokens": 2048,
                           "route": ["openai"]},                                           # $0.15 / $0.60 (her listing, 2026-12-04)
 }
 KEY_NAME = "OPENROUTER_API_KEY"

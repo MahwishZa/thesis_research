@@ -25,7 +25,33 @@ from src import utils
 from src.utils import read_jsonl, text_sha256, write_text
 
 
+class GluedWordsTests(unittest.TestCase):
+    def test_a_rare_word_made_of_a_function_word_and_a_frequent_word_is_glued_looking_and_nothing_else_is(self):
+        counts = {"antibiotic": 100, "ofantibiotic": 1, "andantibiotic": 19, "withantibiotic": 20, "ofzzzzzzz": 1, "ofdrug": 1, "drug": 500,
+                  "theory": 3, "fromory": 1, "ory": 900, "inabcd": 1, "abcd": 100, "xxantibiotic": 1}
+        self.assertEqual(corpus.glued_types(counts), {"ofantibiotic", "andantibiotic"})        # 20 uses is no longer rare; "ofdrug" is too short
+        self.assertEqual(corpus.glued_types(counts, frequent=101), set())                       # "antibiotic" is not frequent enough then
+        self.assertEqual(corpus.glued_types({}), set())
+
+
 class UtilsTests(unittest.TestCase):
+    def test_read_json_reads_a_file_and_names_a_missing_or_damaged_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            good, bad = os.path.join(d, "good.json"), os.path.join(d, "bad.json")
+            utils.write_json(good, {"a": [1, 2]})
+            with open(bad, "w", encoding="utf-8") as f:
+                f.write('{"a": [1, 2')                                                    # a write that was cut off
+            self.assertEqual(utils.read_json(good), {"a": [1, 2]})
+            for path in (bad, os.path.join(d, "missing.json")):
+                with self.assertRaises(SystemExit) as caught:
+                    utils.read_json(path)
+                self.assertIn(path, str(caught.exception))
+            with self.assertRaises(SystemExit):
+                utils.update_json(bad, "k", 1)                                            # no section is written over a damaged report
+            with open(bad, encoding="utf-8") as f:
+                self.assertEqual(f.read(), '{"a": [1, 2')
+
+
     def test_files_are_written_with_lf_and_a_windows_copy_has_the_same_fingerprint(self):
         with tempfile.TemporaryDirectory() as d:
             lf, crlf = os.path.join(d, "lf.jsonl"), os.path.join(d, "crlf.jsonl")
@@ -72,9 +98,11 @@ class UtilsTests(unittest.TestCase):
                     raise outcome
                 return outcome
             self.assertEqual(utils.retrying(flaky), "ok")
+            with self.assertRaises(ValueError):
+                utils.retrying(flaky, tries=0)                                           # no attempt at all is a mistake, not a silent None
             for error in (http_error(404), PermissionError("disk")):
                 count = []
-                def failing():
+                def failing(count=count, error=error):
                     count.append(1)
                     raise error
                 with self.subTest(error=repr(error)), self.assertRaises(type(error)):
@@ -171,37 +199,73 @@ class MedqaTests(unittest.TestCase):
             preprocessing.build_medqa({**raw, "test": [medqa_row("T1"), medqa_row("T2", "E")]})
 
 class CorpusTests(unittest.TestCase):
-    def test_recursive_chunks_stay_within_the_limit_keep_every_word_and_overlap_by_whole_pieces(self):
-        text = ("Melanoma is a tumour of melanocytes. It occurs on the trunk of men. It occurs on the legs of women. "
-                "Early excision is the treatment.")
-        parts = corpus.chunk_recursive(text, max_words=14, overlap_words=7)
-        self.assertTrue(all(len(p.split()) <= 14 for p in parts))
-        self.assertEqual(set(" ".join(parts).split()), set(text.split()))
-        self.assertTrue(parts[0].split(".")[-2].strip() in parts[1])                  # the last sentence of one chunk starts the next
-        self.assertEqual(corpus.chunk_recursive(text, max_words=14, overlap_words=0)[1],
-                         "It occurs on the legs of women. Early excision is the treatment.")
-
-    def test_the_text_is_cut_at_the_coarsest_boundary_first_and_a_long_run_of_words_last(self):
-        two = "First paragraph with some words here.\n\nSecond paragraph with some other words."
-        self.assertEqual(corpus.split_recursive(two, 8), ["First paragraph with some words here.", "Second paragraph with some other words."])
-        clause = "A long sentence, with a clause; and another clause: and a last part of it all"
-        self.assertEqual(corpus.split_recursive(clause, 7), ["A long sentence, with a clause;", "and another clause:", "and a last part of it all"])
-        self.assertEqual(corpus.split_recursive("one two three four five", 2), ["one", "two", "three", "four", "five"])
-
-    def test_short_paragraphs_are_merged_and_a_long_text_without_boundaries_is_cut_by_words_with_overlap(self):
-        self.assertEqual(corpus.chunk_recursive("Definition.\n\nMelanoma is a tumour.\n\nTreatment is excision.", 128, 32),
-                         ["Definition. Melanoma is a tumour. Treatment is excision."])
+    def test_windows_move_96_words_share_32_and_the_last_one_ends_the_document(self):
         words = [f"w{i}" for i in range(300)]
-        parts = corpus.chunk_recursive(" ".join(words), 128, 32)
+        parts = corpus.chunk_windows(" ".join(words))
         self.assertEqual([len(p.split()) for p in parts], [128, 128, 108])
+        self.assertEqual([p.split()[0] for p in parts], ["w0", "w96", "w192"])
         self.assertEqual(parts[1].split()[:32], parts[0].split()[-32:])
-        self.assertEqual(corpus.chunk_recursive("  \n\n "), [])
+        self.assertEqual(parts[-1].split()[-1], "w299")                                  # nothing is lost at the end
+        self.assertEqual(set(" ".join(parts).split()), set(words))
 
-    def test_a_document_keeps_its_paragraph_breaks_until_it_is_cut(self):
+    def test_a_text_that_fits_one_window_or_ends_exactly_at_a_window_is_not_cut_again(self):
+        self.assertEqual(corpus.chunk_windows("a b c"), ["a b c"])
+        self.assertEqual(len(corpus.chunk_windows(" ".join(["x"] * 128))), 1)               # exactly one window
+        self.assertEqual([len(p.split()) for p in corpus.chunk_windows(" ".join(["x"] * 224))], [128, 128])   # 96 + 128 ends it
+        self.assertEqual([len(p.split()) for p in corpus.chunk_windows(" ".join(["x"] * 129))], [128, 33])
+        self.assertEqual(corpus.chunk_windows(""), [])
+        self.assertEqual(corpus.chunk_windows("w0 w1 w2 w3 w4 w5", max_words=4, overlap_words=1), ["w0 w1 w2 w3", "w3 w4 w5"])
+
+    def test_a_document_is_cleaned_and_its_line_breaks_become_spaces(self):
         one, two = " ".join(f"a{i}" for i in range(100)), " ".join(f"b{i}" for i in range(100))
         chunks = corpus.Chunks("x")
         self.assertEqual(chunks.add_document("d", f"  {one}\r\n\r\n\r\n{two} "), 200)
-        self.assertEqual([c["text"] for c in chunks.items], [one, two])            # two paragraphs, cut between them
+        self.assertEqual([c["words"] for c in chunks.items], [128, 104])
+        self.assertTrue(chunks.items[0]["text"].endswith("b27") and "\n" not in chunks.items[0]["text"])
+
+    def test_the_pubmed_files_are_spread_over_the_whole_baseline_and_a_title_starts_the_text(self):
+        files = corpus.spread_files(1334, 20)
+        self.assertEqual((len(set(files)), files[0] < 70, files[-1] > 1264, files == sorted(files)), (20, True, True, True))
+        self.assertEqual(corpus.spread_files(10, 10), list(range(1, 11)))
+        with self.assertRaises(SystemExit):
+            corpus.spread_files(10, 11)
+        self.assertEqual(corpus.title_and_text("A title", "Text."), "A title. Text.")
+        self.assertEqual(corpus.title_and_text("Is it? ", "Text."), "Is it? Text.")
+        self.assertEqual(corpus.title_and_text("", "Text."), "Text.")
+
+    def test_a_pmc_text_keeps_the_body_without_its_header_tables_and_reference_list(self):
+        rule = "=" * 30
+        head = f"\nJOURNAL INFORMATION\n{rule}\nNLM Title Abbreviation: J\n\nARTICLE INFORMATION\n{rule}\nPMCID: PMC1\n\n"
+        text = head + f"\x9f{rule}\x9f\nIntroduction\nFirst paragraph.\nTable 1\tcol\tcol\n1\t2\t3\nSecond paragraph.\nReferences\n1 Smith J 2020\n2 Lee K 2021\n"
+        self.assertEqual(corpus.pmc_body(text), ("Introduction\nFirst paragraph.\nSecond paragraph.", True))
+        plain = head + f"{rule}\nBody only.\nreferences  \nA reference.\nMore text.\nREFERENCES\n1 Last."
+        self.assertEqual(corpus.pmc_body(plain), ("Body only.\nreferences  \nA reference.\nMore text.", True))     # cut at the LAST such line
+        self.assertEqual(corpus.pmc_body(head + f"{rule}\nNo list at all."), ("No list at all.", False))
+        self.assertIsNone(corpus.pmc_body(head + "There is no third line of equal signs."))
+        self.assertIsNone(corpus.pmc_body("Plain text without any rule."))
+
+    def test_an_old_pmc_article_without_a_heading_loses_its_trailing_run_of_reference_lines(self):
+        rule = "=" * 30
+        head = f"\nJOURNAL INFORMATION\n{rule}\nX\n\nARTICLE INFORMATION\n{rule}\nPMCID: PMC1\n\n{rule}\n"
+        refs = ["Kudo I Murakami M Prostaglandin E synthase J Biochem 2002 131 5", "12 Heynekamp JJ Weber WM Substituted stilbenes Bioorg Med Chem 2008 16 9",
+                "3. Crofford LJ Clinical experience with COX-2 inhibitors Curr Pharm Des 2000 6 17", "Ikeda-Matsuo Y Ota A Microsomal synthase J Neurosci 2005 25",
+                "Van der Berg JA Smith K A cohort study of trial outcomes Lancet 1999 354 1"]
+        prose = "We measured the effect in 2004 and found a clear change.\nThe discussion follows."
+        self.assertEqual(corpus.pmc_body(head + prose + "\n" + "\n".join(refs) + "\n\n"), (prose, True))
+        self.assertEqual(corpus.pmc_body(head + prose + "\n" + "\n".join(refs[:4])), (prose + "\n" + "\n".join(refs[:4]), False))    # only four: kept
+        self.assertEqual(corpus.pmc_body(head + "\n".join(refs) + "\n" + prose), ("\n".join(refs) + "\n" + prose, False))   # prose last: kept
+        no_year = [r.replace("2002", "").replace("2008", "").replace("2000", "").replace("2005", "").replace("1999", "") for r in refs]
+        self.assertEqual(corpus.pmc_body(head + prose + "\n" + "\n".join(no_year))[1], False)                                   # no year: not references
+        self.assertEqual(corpus.pmc_body(head + prose + "\nLiterature Cited\n" + "\n".join(refs[:2])), (prose, True))          # other headings count
+
+    def test_english_text_is_told_from_other_languages_by_its_common_words(self):
+        english = "The patient was treated with the drug and the results of the trial were reported in the journal. " * 5
+        self.assertTrue(corpus.is_english(english))
+        self.assertFalse(corpus.is_english("肺癌 是 全世界 癌症 死亡 的 首要 原因 " * 20))
+        self.assertFalse(corpus.is_english("El paciente fue tratado con el medicamento y los resultados del ensayo se publicaron en la revista. " * 5))
+        self.assertFalse(corpus.is_english(""))
+        self.assertFalse(corpus.is_english("xyz " * 2000 + english))                                                 # the first 2,000 words are what counts ...
+        self.assertTrue(corpus.is_english(english * 25 + "xyz " * 10000))                                          # ... not the words after them
 
     def test_books_are_cleaned_chunked_with_their_metadata_and_repeated_chunks_counted(self):
         text = "Chapter one.\n\n" + " ".join(f"w{i}" for i in range(200))
@@ -398,7 +462,7 @@ class LlmTests(unittest.TestCase):
         self.assertEqual(pinned["provider"], {"order": ["deepinfra"], "allow_fallbacks": False})
 
     def test_every_model_runs_in_the_same_setting_one_output_limit_greedy_with_a_seed(self):
-        self.assertEqual({(c["temperature"], c["seed"], c["max_tokens"]) for c in model.MODELS.values()}, {(0.0, 0, 1024)})
+        self.assertEqual({(c["temperature"], c["seed"], c["max_tokens"]) for c in model.MODELS.values()}, {(0.0, 0, 2048)})
 
     def test_every_model_decodes_greedily_as_in_the_paper(self):
         for name, cfg in model.MODELS.items():
@@ -536,64 +600,95 @@ class IndexTests(unittest.TestCase):
             self.assertEqual(embeddings.revision_from_path(path), commit)
         self.assertIsNone(embeddings.revision_from_path("/data/models/config.json"))
         self.assertEqual((embeddings.MEDCPT["article"], embeddings.MEDCPT["max_tokens"], embeddings.MEDCPT["dim"]),
-                         ("ncbi/MedCPT-Article-Encoder", {"article": 512, "query": 64}, 768))
+                         ("ncbi/MedCPT-Article-Encoder", {"article": 512, "query": 512}, 768))
 
-    def test_bge_large_is_the_one_general_encoder_and_only_its_questions_get_the_search_instruction(self):
-        self.assertEqual(sorted(embeddings.DENSE), ["bge"])                               # E5 was dropped by the researcher
-        cfg = embeddings.DENSE["bge"]
-        self.assertEqual((cfg["repo"], cfg["dim"], cfg["pooling"]), ("BAAI/bge-large-en-v1.5", 1024, "cls"))
-        self.assertEqual(embeddings.prefixed("bge", "query", ["why?"]), ["Represent this sentence for searching relevant passages: why?"])
-        self.assertEqual(embeddings.prefixed("bge", "document", ["a passage"]), ["a passage"])
-        self.assertEqual(sorted(indexer.ENCODERS), ["bge", "medcpt"])
-        self.assertEqual(sorted(retriever.QUERY_ENCODERS), ["bge", "medcpt"])
+    def test_medcpt_is_the_only_encoder_query_encoder_and_reranker(self):
+        self.assertEqual(sorted(indexer.ENCODERS), ["medcpt"])                            # the paper's retriever; BM25 and BGE were removed
+        self.assertEqual(sorted(retriever.QUERY_ENCODERS), ["medcpt"])
+        self.assertEqual(sorted(retriever.RERANKERS), ["medcpt"])
+        made = []
+
+        class Recorder:
+            def __init__(self, kind):
+                made.append(kind)
+        with mock.patch.object(indexer, "MedCPT", Recorder), mock.patch.object(retriever, "MedCPT", Recorder):
+            indexer.ENCODERS["medcpt"]()                                                  # the library is encoded with the article encoder
+            retriever.QUERY_ENCODERS["medcpt"]()                                          # and searched with the query encoder
+        self.assertEqual(made, ["article", "query"])
 
 
-class FusionTests(unittest.TestCase):
-    def test_method_names_are_single_searches_or_fusions_of_two_or_more_in_the_fixed_order(self):
-        self.assertEqual(retriever.parse_method("bm25"), (["bm25"], None))
-        self.assertEqual(retriever.parse_method("medcpt+bge.rank"), (["medcpt", "bge"], "rank"))
-        self.assertEqual(retriever.parse_method("bm25+medcpt+bge.score"), (["bm25", "medcpt", "bge"], "score"))
-        for bad in ("e5", "bge+medcpt.rank", "medcpt.rank", "medcpt+bge", "medcpt+bge.mean", "medcpt+medcpt.rank", "medcpt+e5.rank", ""):
+class RetrievalTests(unittest.TestCase):
+    def test_method_names_are_medcpt_alone_or_with_one_mode(self):
+        self.assertEqual(retriever.parse_method("medcpt"), (["medcpt"], None))
+        self.assertEqual(retriever.parse_method("medcpt.rat"), (["medcpt"], "rat"))
+        self.assertEqual(retriever.parse_method("medcpt.bal"), (["medcpt"], "bal"))
+        self.assertEqual(retriever.parse_method("medcpt.rag2"), (["medcpt"], "rag2"))
+        for bad in ("bm25", "bge", "bge.rat", "bm25.rat", "bm25.bal", "bge.bal", "medcpt+bge.rank", "medcpt.rank", "medcpt.ce", "medcpt.", ".rat", "medcpt.rat.bal", "", "rat", "bal", "rag2"):
             with self.assertRaises(SystemExit, msg=bad):
                 retriever.parse_method(bad)
 
-    def test_rank_fusion_adds_one_over_60_plus_rank_and_score_fusion_adds_min_max_scaled_scores(self):
-        a = [("x", 9.0), ("y", 5.0), ("z", 1.0)]
-        b = [("y", 0.9), ("w", 0.5)]
-        rank = dict(retriever.fuse([a, b], "rank", 10))
-        self.assertAlmostEqual(rank["x"], 1 / 61)
-        self.assertAlmostEqual(rank["y"], 1 / 62 + 1 / 61)
-        self.assertAlmostEqual(rank["w"], 1 / 62)
-        score = dict(retriever.fuse([a, b], "score", 10))
-        self.assertAlmostEqual(score["x"], 1.0)                                              # (9-1)/(9-1); absent from b: 0
-        self.assertAlmostEqual(score["y"], 0.5 + 1.0)                                        # (5-1)/8 + (0.9-0.5)/0.4
-        self.assertAlmostEqual(score["z"], 0.0)
-        self.assertAlmostEqual(score["w"], 0.0)
-        self.assertEqual([c for c, _ in retriever.fuse([a, b], "score", 10)], ["y", "x", "w", "z"])       # ties: the smaller id first
-        self.assertEqual([c for c, _ in retriever.fuse([a, b], "rank", 2)], ["y", "x"])                # only the k best are kept
+    def test_rerank_orders_by_the_scorer_keeps_k_ties_keep_the_pool_order_and_batches_do_not_matter(self):
+        class Scorer:
+            calls = 0
 
-    def test_a_list_with_equal_scores_counts_one_for_each_chunk_and_an_empty_list_counts_nothing(self):
-        self.assertEqual(retriever.fuse([[("a", 2.0), ("b", 2.0)], []], "score", 5), [("a", 1.0), ("b", 1.0)])
+            def score(self, query, passages):
+                Scorer.calls += 1
+                return [{"a": 1.0, "b": 3.0, "c": 3.0, "d": 2.0, "e": 0.5}[p] for p in passages]
+        pool = [("x1", 0.9), ("x2", 0.8), ("x3", 0.7), ("x4", 0.6), ("x5", 0.5)]
+        text = {"x1": "a", "x2": "b", "x3": "c", "x4": "d", "x5": "e"}
+        for size in (1, 2, 32):
+            self.assertEqual(retriever.rerank("q", pool, Scorer(), text, 3, size), [("x2", 3.0), ("x3", 3.0), ("x4", 2.0)])
+        self.assertEqual(Scorer.calls, 5 + 3 + 1)
+        class Short:
+            def score(self, query, passages):
+                return [1.0]
+        with self.assertRaises(SystemExit):
+            retriever.rerank("q", pool, Short(), text, 3)
 
-    def test_only_the_first_100_hits_of_a_component_are_fused(self):
-        hits = [(f"c{i:03d}", 200.0 - i) for i in range(150)]
-        fused = retriever.fuse([hits], "rank", 500)
-        self.assertEqual(len(fused), retriever.POOL)
+    def test_the_reasoning_query_drops_the_answer_lines_and_keeps_the_reasoning(self):
+        self.assertEqual(retriever.rationale_query("Step one.\n\nStep two: answer is hard.\n**Answer: B.**\n"), "Step one.\n\nStep two: answer is hard.")
+        self.assertEqual(retriever.rationale_query("Reasoning.\nFinal Answer: C\n answer: C"), "Reasoning.")
+        self.assertEqual(retriever.rationale_query("No answer line, only reasoning about the answer."), "No answer line, only reasoning about the answer.")
+        self.assertEqual(retriever.rationale_query("Answer: A"), "")
+        self.assertEqual(retriever.rationale_query(None), "")
 
-    def test_the_files_a_fusion_depends_on_are_those_of_its_components_by_component(self):
-        report = {"bm25": {"files": {"docs.bin": {"sha256": "a"}}}, "medcpt": {"files": {"embeddings.npy": {"sha256": "b"}}}}
-        self.assertEqual(retriever.search_files(report, "bm25"), {"docs.bin": "a"})
-        self.assertEqual(retriever.search_files(report, "bm25+medcpt.rank"), {"bm25/docs.bin": "a", "medcpt/embeddings.npy": "b"})
+    def test_interleave_takes_one_hit_from_each_list_in_turn_and_stops_at_k(self):
+        lists = [[("a1", 3), ("a2", 2), ("a3", 1)], [("b1", 3)], [("c1", 3), ("c2", 2)]]
+        self.assertEqual([h for h, _ in retriever.interleave(lists, 5)], ["a1", "b1", "c1", "a2", "c2"])
+        self.assertEqual([h for h, _ in retriever.interleave(lists, 2)], ["a1", "b1"])
+        self.assertEqual(len(retriever.interleave(lists, 99)), 6)
+        self.assertEqual(retriever.interleave([], 3), [])
+        self.assertEqual(retriever.interleave([[], []], 3), [])
+
+    def test_the_files_a_search_depends_on_are_those_of_the_medcpt_index(self):
+        report = {"medcpt": {"files": {"embeddings.npy": {"sha256": "b"}, "ids.txt": {"sha256": "c"}}}}
+        self.assertEqual(retriever.search_files(report, "medcpt"), {"embeddings.npy": "b", "ids.txt": "c"})
+        self.assertEqual(retriever.search_files(report, "medcpt.rag2"), {"embeddings.npy": "b", "ids.txt": "c"})
         with self.assertRaises(KeyError):
-            retriever.search_files(report, "medcpt+bge.score")
+            retriever.search_files({}, "medcpt")
+        with self.assertRaises(SystemExit):
+            retriever.search_files(report, "bm25")
+
+    def test_a_saved_search_is_stale_when_the_questions_the_index_or_the_reasoning_changed(self):
+        with tempfile.TemporaryDirectory() as d:
+            rationales = os.path.join(d, "closed.jsonl")
+            with open(rationales, "w", encoding="utf-8", newline="\n") as f:
+                f.write("{}\n")
+            report = {"medcpt": {"files": {"embeddings.npy": {"sha256": "b"}}}}
+            meta = {"question_file_sha256": "q", "index_files": {"embeddings.npy": "b"}}
+            reasoning = {**meta, "rationales": {"file": rationales, "sha256": utils.file_sha256(rationales)}}
+            self.assertIsNone(retriever.search_problem("medcpt", meta, report, "q"))
+            self.assertIsNone(retriever.search_problem("medcpt.rag2", reasoning, report, "q"))
+            self.assertIn("other questions", retriever.search_problem("medcpt", meta, report, "other"))
+            self.assertIn("another index", retriever.search_problem("medcpt", {**meta, "index_files": {"embeddings.npy": "x"}}, report, "q"))
+            self.assertIn("not built", retriever.search_problem("medcpt", meta, {}, "q"))
+            self.assertIn("other rationales", retriever.search_problem("medcpt.rat", {**meta, "rationales": {"file": rationales, "sha256": "0"}}, report, "q"))
+            self.assertIn("other rationales", retriever.search_problem("medcpt.rag2", meta, report, "q"))                      # no record of them
+            os.remove(rationales)
+            self.assertIn("other rationales", retriever.search_problem("medcpt.rat", reasoning, report, "q"))                  # the run is gone
 
 
 class SearchTests(unittest.TestCase):
-    def test_bm25_tokens_are_lower_case_words_without_stop_words_and_without_stemming(self):
-        self.assertEqual(indexer.tokenize("The patient's HbA1c was 7.5% and NOT in the range; Fevers"),
-                         ["patient", "s", "hba1c", "7", "5", "range", "fevers"])
-        self.assertEqual(indexer.tokenize("the of and"), [])
-
     @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed here (it is on the researcher's laptop)")
     def test_dense_search_gives_the_best_rows_by_inner_product_across_blocks_with_ties_to_the_lower_row(self):
         import numpy
@@ -612,6 +707,12 @@ class SearchTests(unittest.TestCase):
                         self.assertEqual(scores[q].tolist(), [s for s, _ in expected])
             found, _ = retriever.dense_search(path, numpy.array(queries, numpy.float32), 20, block=3)
             self.assertEqual(found.shape, (3, 7))                                   # fewer chunks than k: all of them
+            for block in (2, 100):                                                  # only the rows 2 to 5, numbered in the whole matrix
+                found, scores = retriever.dense_search(path, numpy.array(queries, numpy.float32), 2, block=block, start=2, stop=5)
+                self.assertEqual(found[0].tolist(), [2, 4])                         # query (1,0,0): rows 2 and 4 tie at 2, the lower row first
+                self.assertEqual(found[1].tolist(), [2, 3])                         # query (0,0,1): nothing points that way in rows 2 to 4; ties to the lower rows
+                self.assertEqual(found[2].tolist(), [2, 3])                         # query (1,1,0): rows 2, 3 and 4 all score 2, the lower rows win
+                self.assertEqual(scores[1].tolist(), [0.0, 0.0])
 
 
 class BaselinePromptTests(unittest.TestCase):
@@ -633,6 +734,6 @@ class MainTests(unittest.TestCase):
             self.assertEqual(main.main(["no-such-command"]), 2)
 
     def test_every_stage_has_its_command_and_the_help_lists_each(self):
-        commands = {"prepare-medqa", "build-corpus", "build-index", "check-leakage", "retrieve", "baseline-rag", "models", "status", "llm-only", "evaluate", "compare"}
+        commands = {"prepare-medqa", "build-corpus", "build-index", "check-leakage", "audit-corpus", "retrieve", "baseline-rag", "models", "status", "llm-only", "evaluate", "compare"}
         self.assertEqual(set(main.COMMANDS), commands)
         self.assertTrue(all(re.search(rf"^\s*{c}\s", main.__doc__, re.M) for c in commands))      # 3.13 strips the docstring indentation
