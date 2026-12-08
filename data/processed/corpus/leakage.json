@@ -2,9 +2,10 @@
   "rule": "a question is flagged when 12 consecutive lower-case words of its text also occur in a corpus chunk",
   "words": 12,
   "corpus": {
-    "textbooks": "feb16ec47eeeafa5ed5780ef83914a9da4501e70d3e2d6bd9d0dc75ceed219db",
-    "cpg": "7b413c9c0f107182c08f483a86a358c8ec01dd8331cac44c74fb8a76cd32b3d7",
-    "pubmed": "6be8a75fb1d33b4763204200d980cfb32947f50b41fa663fd056a7d7c48a461a"
+    "textbooks": "c65382b26582b56fb291d5138c37c5703fa6184ed849deee5fee5a9f79d5f217",
+    "cpg": "f52dbf5a70fc279019e275673471c3c5e99d2fb6266645d5011555e6936d254f",
+    "pubmed": "92f1efcb395b8a22696c80b9bc5dce04ad9f21d50ee6a3b3e112d4bdad6f9962",
+    "pmc": "c2afbe403ec68c7b1bda8f999b866f0520bfa37e73f6cb74cb1fe3d32fcf2715"
   },
   "question_files": {
     "train": "af4af324498f2851fba656928a74f37b90aa9decacc70fd239e0ce459e76b0e9",
@@ -20,7 +21,8 @@
       "by_source": {
         "textbooks": 16,
         "cpg": 5,
-        "pubmed": 7
+        "pubmed": 5,
+        "pmc": 4
       },
       "first_ids_with_a_shared_run": [
         "medqa-train-00060",
@@ -29,36 +31,35 @@
         "medqa-train-01289",
         "medqa-train-01544",
         "medqa-train-01911",
+        "medqa-train-02554",
         "medqa-train-02897",
         "medqa-train-03085",
         "medqa-train-03494",
         "medqa-train-04374",
-        "medqa-train-04445",
         "medqa-train-04454",
         "medqa-train-04644",
         "medqa-train-04810",
         "medqa-train-04921",
+        "medqa-train-05110",
         "medqa-train-05243",
-        "medqa-train-05337",
-        "medqa-train-05392",
         "medqa-train-05427",
-        "medqa-train-05518"
+        "medqa-train-05518",
+        "medqa-train-05863"
       ],
       "first_ids_with_half_shared": []
     },
     "validation": {
       "questions": 1272,
       "shorter_than_12_words": 0,
-      "with_a_shared_run": 1,
+      "with_a_shared_run": 0,
       "with_half_of_their_runs_shared": 0,
       "by_source": {
         "textbooks": 0,
         "cpg": 0,
-        "pubmed": 1
+        "pubmed": 0,
+        "pmc": 0
       },
-      "first_ids_with_a_shared_run": [
-        "medqa-validation-01124"
-      ],
+      "first_ids_with_a_shared_run": [],
       "first_ids_with_half_shared": []
     },
     "test": {
@@ -69,7 +70,8 @@
       "by_source": {
         "textbooks": 1,
         "cpg": 1,
-        "pubmed": 0
+        "pubmed": 0,
+        "pmc": 0
       },
       "first_ids_with_a_shared_run": [
         "medqa-test-00358",

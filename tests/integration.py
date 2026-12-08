@@ -1187,6 +1187,32 @@ class BaselineRagCommandTests(unittest.TestCase):
             self.command("--k", "2", "--allow-paid")                                           # the index changed
         self.assertFalse(os.path.exists(os.path.join(self.d, "results", "baseline_rag")))
 
+    def test_a_format_check_on_train_questions_needs_a_search_that_covers_them_and_never_runs_the_whole_split_on_a_partial_search(self):
+        write_questions(self.d, "medqa", [{**q, "question": f"Train question {i} fever"} for i, q in enumerate(QUESTIONS)], "train")
+        results = os.path.join(self.d, "results")
+        with self.assertRaises(SystemExit):
+            self.command("--split", "train", "--k", "2", "--limit", "2", "--dry-run")           # not searched yet
+        self.retrieve("--split", "train", "--limit", "3", "--k", "3")
+        logging.disable(logging.NOTSET)
+        try:
+            with self.assertLogs("baseline-rag", "INFO") as logs:
+                self.command("--split", "train", "--k", "2", "--limit", "2", "--dry-run")      # a dry run of a partial search does not fail
+        finally:
+            logging.disable(logging.INFO)
+        self.assertIn("(train split, 2 questions", "\n".join(logs.output))
+        for args in (["--k", "2"], ["--k", "2", "--limit", "4"]):                                 # all questions, or more than were searched
+            with self.subTest(args=args), self.assertRaises(SystemExit):
+                self.command("--split", "train", "--allow-paid", *args)
+        self.assertEqual(self.sent, [])
+        self.command("--split", "train", "--k", "2", "--limit", "3", "--allow-paid")
+        self.assertEqual(len(self.sent), 3)
+        folder = os.path.join(results, "baseline_rag", "medqa", "train", "llama-3.1-8b-instruct__medcpt-k2")
+        predictions = read_jsonl(os.path.join(folder, "predictions.jsonl"))
+        self.assertEqual([p["id"] for p in predictions], [q["id"] for q in QUESTIONS[:3]])
+        self.assertTrue(all(len(p["context_ids"]) == 2 for p in predictions))
+        with self.assertRaises(SystemExit):                                                    # the train search is partial: the whole split is refused
+            self.command("--split", "train", "--k", "2", "--allow-paid")
+
     def test_each_check_of_the_search_results_stops_the_command_on_its_own(self):
         retrieval = os.path.join(self.d, "processed", "retrieval", "medcpt")
         with open(os.path.join(retrieval, "validation.json"), encoding="utf-8") as f:

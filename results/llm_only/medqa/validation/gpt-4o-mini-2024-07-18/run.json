@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "system": "llm_only",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "gpt-4o-mini-2024-07-18",
+    "model_settings": {
+      "id": "openai/gpt-4o-mini-2024-07-18",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "openai"
+      ]
+    },
+    "prompt": "rag2_cot_v1",
+    "prompt_sha256": "bca93235d60ec6533639f29b1acf015e20ddffde4a3c7e4c645845e0706d075c"
+  },
+  "status": "complete",
+  "answered": 1272,
+  "of": 1272,
+  "config_sha256": "acaeca82bfc88f6e3e521c1a0565f8b2df29909066587630cc08dc327d47d37e",
+  "code_commit": "46d3ec791382d24351b01417a1af513fbfbbfc49",
+  "answer_rule_at_run": "standard"
+}

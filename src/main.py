@@ -1,7 +1,7 @@
 """The one entry point: python -m src.main <command> [options]   (python -m src.main <command> --help for the options)
 
   prepare-medqa  MedQA's train, validation and test splits from Hugging Face (raw: data/raw/medqa/; processed: data/processed/medqa/)
-  build-corpus   the retrieval corpus, one source at a time (textbooks, cpg, pubmed), in the paper's sliding-window chunks (data/processed/corpus/)
+  build-corpus   the retrieval corpus, one source at a time (textbooks, cpg, pubmed, pmc), in the paper's sliding-window chunks (data/processed/corpus/)
   check-leakage  whether question texts occur in the corpus (counts and ids only; data/processed/corpus/leakage.json)
   audit-corpus   facts about the quality of the corpus chunks per source (counts only; data/processed/corpus/audit.json)
   build-index    the MedCPT index of the corpus, one embedding per chunk (data/processed/index/)
