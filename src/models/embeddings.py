@@ -11,7 +11,7 @@ transformers are imported only when an encoder is built, so the rest of the code
 import os
 
 MEDCPT = {"article": "ncbi/MedCPT-Article-Encoder", "query": "ncbi/MedCPT-Query-Encoder", "dim": 768,
-          "max_tokens": {"article": 512, "query": 512}}       # the authors' retriever (dmis-lab/RAG2 retriever/query_encode.py, max_length=512) cuts
+          "max_tokens": {"article": 512, "query": 512}}       # the authors' retriever (dmis-lab/BASELINE retriever/query_encode.py, max_length=512) cuts
                                                                     # every query at 512 tokens: a reasoning query is long (the model card's 64 is for short queries)
 REVISION = {"article": None, "query": None}      # the model commits, to pin from the first download (None: the latest)
 

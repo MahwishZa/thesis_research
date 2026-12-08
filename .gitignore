@@ -15,6 +15,9 @@ __pycache__/
 /data/processed/corpus/*.jsonl
 /data/processed/index/*/
 /data/processed/retrieval/
+/data/processed/filter/*/closed/
+/data/processed/filter/*/pairs/
+/data/processed/filter/*/model/
 *.zip
 *.log
 # checkpoints of interrupted jobs (a finished job deletes its checkpoint)

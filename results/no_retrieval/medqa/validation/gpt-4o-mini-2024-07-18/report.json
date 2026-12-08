@@ -1,6 +1,6 @@
 {
   "run": {
-    "system": "llm_only",
+    "system": "no_retrieval",
     "dataset": "medqa",
     "split": "validation",
     "questions": "data/processed/medqa/validation.jsonl",

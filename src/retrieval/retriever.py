@@ -5,14 +5,14 @@ question, or for the model's own reasoning.
   <method>: medcpt                the question searches the whole index (one pooled search): the standard RAG of experiment 2
             medcpt.rat            the model's closed-book reasoning searches the whole index (with --rationales)
             medcpt.bal            the question searches every source on its own, k hits each, one hit from each source in turn
-            medcpt.rag2           the paper's retrieval step (with --rationales): reasoning query, every source searched on its own for
+            medcpt.baseline           the paper's retrieval step (with --rationales): reasoning query, every source searched on its own for
                                   k hits, the pooled candidates re-ranked by the MedCPT cross-encoder against the ORIGINAL question,
                                   the k best kept
 
   data/processed/retrieval/<method>/<split>.jsonl   per question: id and its hits [{id, score}] best first   (git-ignored)
   data/processed/retrieval/<method>/<split>.json    what they are made from: the question file, the index files, k, the query rule
 
-A search by reasoning ("medcpt.rat", "medcpt.rag2") searches with the model's closed-book reply instead of the question (the paper's
+A search by reasoning ("medcpt.rat", "medcpt.baseline") searches with the model's closed-book reply instead of the question (the paper's
 rationale-guided retrieval: the question is not added, because both together exceed the retriever's length): --rationales gives the
 predictions.jsonl of a finished closed-book run of the same questions, each reply is used without its answer line(s) ("Answer: C",
 "Final answer ..."), and the saved search records the SHA-256 of that file, so it is stale when the closed-book run changes.
@@ -30,10 +30,11 @@ lower row, so a search is the same every time."""
 import argparse
 import os
 import re
+import glob
 import time
 from collections import Counter
 
-from src.data.preprocessing import load_questions
+from src.data.preprocessing import load_questions, question_file
 from src.models.embeddings import MedCPT, MedCPTCrossEncoder
 from src.retrieval.corpus import load_passages
 from src.utils import file_sha256, get_logger, read_json, read_jsonl, write_json, write_jsonl
@@ -41,20 +42,27 @@ from src.utils import file_sha256, get_logger, read_json, read_jsonl, write_json
 QUERY_ENCODERS = {"medcpt": lambda: MedCPT("query")}
 RERANKERS = {"medcpt": MedCPTCrossEncoder}
 SPLITS = ("validation", "train", "test")
-RATIONALE, BALANCED, RAG2 = "rat", "bal", "rag2"
-MODES = (RATIONALE, BALANCED, RAG2)
+RATIONALE, BALANCED, BASELINE = "rat", "bal", "baseline"
+MODES = (RATIONALE, BALANCED, BASELINE)
+FILTERED = "+filter"          # a search whose passages were also judged by the RAG² filter (made by filter-apply, never by retrieve)
 ANSWER_LINE = re.compile(r"^\W*(final\s+)?answer\b.*$", re.IGNORECASE | re.MULTILINE)
 
 
+def is_filtered(name):
+    return name.endswith(FILTERED)
+
+
 def parse_method(name):
-    """(components, mode): (["medcpt"], None) for "medcpt", (["medcpt"], "rat") for "medcpt.rat"."""
+    """(components, mode): (["medcpt"], None) for "medcpt", (["medcpt"], "rat") for "medcpt.rat"; a trailing "+filter" (the search after the
+    RAG² filter) is read as its base method."""
+    name = name[:-len(FILTERED)] if is_filtered(name) else name
     if name == "medcpt":
         return ["medcpt"], None
     base, dot, mode = name.partition(".")
     if base == "medcpt" and dot and mode in MODES:
         return ["medcpt"], mode
     raise SystemExit(f"{name!r} is not a method: use medcpt, medcpt.{RATIONALE} (the model's reasoning as the query), "
-                     f"medcpt.{BALANCED} (equal numbers from each source) or medcpt.{RAG2} (the paper's whole retrieval step)")
+                     f"medcpt.{BALANCED} (equal numbers from each source) or medcpt.{BASELINE} (the paper's whole retrieval step)")
 
 
 def search_files(index_report, method):
@@ -63,7 +71,17 @@ def search_files(index_report, method):
     return {n: f["sha256"] for n, f in index_report["medcpt"]["files"].items()}
 
 
-def search_problem(method, meta, index_report, question_sha):
+def find_by_hash(sha, results="results"):
+    """The predictions.jsonl under results/ with this SHA-256, or None. A search records the closed-book run it was made from by path and by
+    hash; the path breaks when a folder is renamed, the hash does not, so a renamed or moved run is still found by its content."""
+    if sha:
+        for path in sorted(glob.glob(os.path.join(results, "*", "*", "*", "*", "predictions.jsonl"))):
+            if file_sha256(path) == sha:
+                return path
+    return None
+
+
+def search_problem(method, meta, index_report, question_sha, results="results"):
     """Why a saved search is not current (text), or None: other questions, another index, or other rationales."""
     if meta["question_file_sha256"] != question_sha:
         return "made from other questions"
@@ -73,10 +91,18 @@ def search_problem(method, meta, index_report, question_sha):
         return "an index it needs is not built"
     if meta["index_files"] != files:
         return "made with another index"
-    if parse_method(method)[1] in (RATIONALE, RAG2):
+    if parse_method(method)[1] in (RATIONALE, BASELINE):
         source = meta.get("rationales") or {}
-        if not os.path.isfile(source.get("file", "")) or file_sha256(source["file"]) != source.get("sha256"):
+        in_place = os.path.isfile(source.get("file", "")) and file_sha256(source["file"]) == source.get("sha256")
+        if not in_place and not find_by_hash(source.get("sha256"), results):
             return "made from other rationales (the closed-book run changed or is gone)"
+    if is_filtered(method):
+        searched = meta.get("source_search") or {}
+        if not os.path.isfile(searched.get("file", "")) or file_sha256(searched["file"]) != searched.get("sha256"):
+            return "made from a search that changed or is gone"
+        weights = (meta.get("filter") or {}).get("weights") or {}
+        if not os.path.isfile(weights.get("file", "")) or file_sha256(weights["file"]) != weights.get("sha256"):
+            return "made with a filter that changed or is gone"
     return None
 
 
@@ -188,26 +214,28 @@ def retrieve_main(argv=None):
                                  "reasoning as the query, one pooled search or one search per source (data/processed/retrieval/<method>/<split>.jsonl); "
                                  "free, no model call.")
     ap.add_argument("--method", required=True, help="medcpt (the question, one pooled search), medcpt.rat (the reasoning, with --rationales), "
-                    "medcpt.bal (the question, equal numbers from each source) or medcpt.rag2 (the paper's retrieval step, with --rationales)")
+                    "medcpt.bal (the question, equal numbers from each source) or medcpt.baseline (the paper's retrieval step, with --rationales)")
     ap.add_argument("--split", default="validation", choices=SPLITS, help="validation (default) for every choice; test is searched whole, once, for the frozen retrieval setup")
-    ap.add_argument("--k", type=int, default=10, help="chunks kept per question (default 10; for medcpt.bal and medcpt.rag2 also the hits taken from each source)")
+    ap.add_argument("--k", type=int, default=10, help="chunks kept per question (default 10; for medcpt.bal and medcpt.baseline also the hits taken from each source)")
     ap.add_argument("--limit", type=int, help="only the first N questions (a quick check; the files then say so)")
     ap.add_argument("--batch-size", type=int, default=32, help="questions encoded together")
-    ap.add_argument("--rationales", help="for medcpt.rat and medcpt.rag2: the predictions.jsonl of a finished closed-book run whose replies are the queries")
+    ap.add_argument("--rationales", help="for medcpt.rat and medcpt.baseline: the predictions.jsonl of a finished closed-book run whose replies are the queries")
     ap.add_argument("--data", default="data")
     a = ap.parse_args(argv)
     if a.k < 1 or (a.limit is not None and a.limit < 1) or a.batch_size < 1:
         raise SystemExit("--k, --limit and --batch-size must be at least 1")
     if a.split == "test" and a.limit is not None:
         raise SystemExit("--limit is not for the test split: it is searched whole, once")
+    if is_filtered(a.method):
+        raise SystemExit(f"{a.method} is made by filter-apply from the search of {a.method[:-len(FILTERED)]}, not by retrieve")
     _, mode = parse_method(a.method)
-    if (mode in (RATIONALE, RAG2)) != (a.rationales is not None):
-        raise SystemExit(f"--rationales goes with a rationale method (medcpt.{RATIONALE} or medcpt.{RAG2}), and only with it")
+    if (mode in (RATIONALE, BASELINE)) != (a.rationales is not None):
+        raise SystemExit(f"--rationales goes with a rationale method (medcpt.{RATIONALE} or medcpt.{BASELINE}), and only with it")
     log = get_logger("retrieve")
     questions = load_questions(a.data, "medqa", a.split)[:a.limit]
     question_sha = file_sha256(os.path.join(a.data, "processed", "medqa", f"{a.split}.jsonl"))
     texts, meta = [q["question"] for q in questions], {}
-    if mode in (RATIONALE, RAG2):
+    if mode in (RATIONALE, BASELINE):
         texts = load_rationales(a.rationales, questions)
         meta = {"rationales": {"file": a.rationales, "sha256": file_sha256(a.rationales),
                                "rule": "the closed-book reply without its answer lines"}}
@@ -217,7 +245,7 @@ def retrieve_main(argv=None):
     encoder = QUERY_ENCODERS["medcpt"]()
     vectors = encode_queries(texts, encoder, a.batch_size)
     meta = {**meta, "query_encoder": encoder.describe()}
-    if mode in (BALANCED, RAG2):
+    if mode in (BALANCED, BASELINE):
         per_source = {}
         for source, (low, high) in section["row_ranges"].items():           # every source is searched on its own, k hits each
             rows, scores = dense_search(matrix, vectors, a.k, start=low, stop=high)
@@ -248,7 +276,34 @@ def retrieve_main(argv=None):
                 [{"id": q["id"], "hits": [{"id": i, "score": round(s, 6)} for i, s in h]} for q, h in zip(questions, hits, strict=True)])
     write_json(os.path.join(out, f"{a.split}.json"),
                {"method": a.method, "split": a.split, "k": a.k, "questions": len(questions), "limit": a.limit,
-                "query": "the closed-book reply without its answer lines" if mode in (RATIONALE, RAG2) else "the question text alone",
+                "query": "the closed-book reply without its answer lines" if mode in (RATIONALE, BASELINE) else "the question text alone",
                 "hits_by_source": sources, "index_files": files, "question_file_sha256": question_sha, **meta})
     log.info(f"{a.method}: top {a.k} for {len(questions)} {a.split} questions -> {out}; hits by source {sources}")
     return 0
+
+
+def load_hits(data, method, split, k, limit=None, results="results"):
+    """({question id: first k chunk ids}, retrieval settings) from a retrieve run, which must be current and hold the hits of every
+    question that will be asked: all of them, or (with `limit`, a check on the first N questions) at least the first N."""
+    folder = os.path.join(data, "processed", "retrieval", method)
+    hits_path, meta_path = os.path.join(folder, f"{split}.jsonl"), os.path.join(folder, f"{split}.json")
+    if not (os.path.isfile(hits_path) and os.path.isfile(meta_path)):
+        raise SystemExit(f"no search results in {folder}: run python -m src.main retrieve --method {method} --split {split} first")
+    meta = read_json(meta_path)
+    components, _ = parse_method(method)
+    for c in components:
+        committed_index(data, c)                       # every index the search used is still the committed one
+    if meta["limit"] is not None and (limit is None or meta["limit"] < limit):
+        raise SystemExit(f"{meta_path} is a partial search (--limit {meta['limit']}) and does not cover the questions to ask; "
+                         f"run retrieve again with --limit {limit} or more" if limit else
+                         f"{meta_path} is a partial search (--limit {meta['limit']}); run retrieve again without --limit")
+    problem = search_problem(method, meta, index_report(data), file_sha256(question_file(data, "medqa", split)), results)
+    if problem:
+        raise SystemExit(f"{meta_path} is not current ({problem}); run retrieve again")
+    if k > meta["k"]:
+        raise SystemExit(f"--k {k} is more than the {meta['k']} hits kept by retrieve; run retrieve with --k {k} or more")
+    hits = {r["id"]: [h["id"] for h in r["hits"][:k] if h.get("helpful", not is_filtered(method))] for r in read_jsonl(hits_path)}
+    searched = {q["id"] for q in load_questions(data, "medqa", split)[:meta["limit"]]}      # the questions the search was made for
+    if set(hits) != searched:
+        raise SystemExit(f"{hits_path} does not hold the hits of each of the {len(searched)} questions")
+    return hits, {"method": method, "k": k, "hits_sha256": file_sha256(hits_path), "index_files": meta["index_files"]}

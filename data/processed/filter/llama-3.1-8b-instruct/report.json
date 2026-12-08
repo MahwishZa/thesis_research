@@ -1,0 +1,66 @@
+{
+  "model": "llama-3.1-8b-instruct",
+  "questions": 1000,
+  "per_question": 3,
+  "correctness_only": false,
+  "closed_settings": {
+    "dataset": "medqa",
+    "split": "train",
+    "questions": "data/processed/medqa/train.jsonl",
+    "questions_sha256": "af4af324498f2851fba656928a74f37b90aa9decacc70fd239e0ce459e76b0e9",
+    "model": "llama-3.1-8b-instruct",
+    "model_settings": {
+      "id": "meta-llama/llama-3.1-8b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "coreweave/bf16"
+      ]
+    },
+    "logprobs": true,
+    "system": "filter_labels_closed",
+    "prompt": "rag2_cot_v1",
+    "prompt_sha256": "bca93235d60ec6533639f29b1acf015e20ddffde4a3c7e4c645845e0706d075c"
+  },
+  "pair_settings": {
+    "dataset": "medqa",
+    "split": "train",
+    "questions": "data/processed/medqa/train.jsonl",
+    "questions_sha256": "af4af324498f2851fba656928a74f37b90aa9decacc70fd239e0ce459e76b0e9",
+    "model": "llama-3.1-8b-instruct",
+    "model_settings": {
+      "id": "meta-llama/llama-3.1-8b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "coreweave/bf16"
+      ]
+    },
+    "logprobs": true,
+    "system": "filter_labels_pairs",
+    "prompt": "rag_baseline_v1",
+    "prompt_sha256": "b81075752b273ed7404f0339d83186e393bc9fb63e20eadda213bfb0c1afbd8c",
+    "retrieval": {
+      "method": "medcpt",
+      "k": 3,
+      "index_files": {
+        "embeddings.npy": "6e8a29f883236a9af477816fb4e4b7cf31a7b6886bf188d7996a4425c45431fa",
+        "ids.txt": "b0b265da674118dd0a82467d41453f5f32152ace1306ef023df18f5655604cd7"
+      }
+    },
+    "per_question": 3
+  },
+  "pairs": 3000,
+  "labels": {
+    "helpful": 720,
+    "not_helpful": 469,
+    "discard": 1811
+  },
+  "tau": 0.047807,
+  "top_share": 0.25,
+  "pairs_with_perplexity": 3000,
+  "closed_book_accuracy": 0.739,
+  "with_passage_accuracy": 0.7157
+}

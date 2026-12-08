@@ -1,17 +1,15 @@
-"""The closed-book (LLM-only) system: every question of one evaluation set asked once of one model, with the prompt of the base
-paper, the answer letter read with one fixed rule, every answer saved as it arrives (a stopped run resumes where it stopped).
+"""The run machinery every system shares (no_retrieval, standard, baseline, proposed and the filter's labelling): the one answer rule, the run
+fingerprint, the test lock, the experiment record, `run` (which asks every question not yet answered and saves each answer as it arrives, so a
+stopped run resumes where it stopped and never asks a saved question again) and `rag_main`, the command line of every retrieval system.
 
-Prompt: the chain-of-thought prompt of the base paper (RAG², Sohn et al., NAACL 2025, Section 3.3, after Kim et al. 2024), word for
-word, with the question and its options in place of [initial_query]. The paper gives no answer format, so one line is added at
-the end that asks for a last line "Answer: <letter>"; it is the only change, and it lets one rule read every answer.
+Evaluation protocol (approved by the researcher, 2026-12-03): every choice is made on the validation split; the test split is locked. A test run
+needs its exact configuration fingerprint (config_sha256 of its settings, shown by --dry-run) listed in results/final_protocol.json, and a
+completed test run is never run again (a stopped one resumes). Every run, complete or stopped, is appended to results/experiments.jsonl, so every
+result can be reported, not only the good ones.
 
-Command: python -m src.main llm-only --model llama-3.1-8b-instruct --split validation --allow-paid
-Results: results/llm_only/<dataset>/<split>/<model>/ with predictions.jsonl (every answer) and run.json (settings, progress).
-
-Evaluation protocol (approved by the researcher, 2026-12-03): every choice is made on the validation split; the test split is
-locked. A test run needs its exact configuration fingerprint (config_sha256 of its settings, shown by --dry-run) listed in
-results/final_protocol.json, and a completed test run is never run again (a stopped one resumes). Every run, complete or stopped,
-is appended to results/experiments.jsonl, so every result can be reported, not only the good ones."""
+Retrieval is not done here: the passages come from the files made by `python -m src.main retrieve` (read and checked by `load_hits` in
+src/retrieval/retriever.py). The prompts are at the top of this file. The systems differ ONLY in how the passages were found (the `--method`); each has its own command, its own results
+folder and accepts only its own methods (src/pipelines/standard.py, src/pipelines/baseline.py)."""
 import argparse
 import datetime
 import hashlib
@@ -23,16 +21,29 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 from src.data.preprocessing import DATASETS, load_questions, question_file
-from src.utils import get_logger, load_env, read_json, read_jsonl, repair_jsonl, text_sha256, write_json
-from src.models.model import MODELS, ApiError, Client, Refused
+from src.models.model import MODELS, ApiError, Refused, open_paid_client
+from src.retrieval.corpus import load_passages
+from src.retrieval.retriever import load_hits
+from src.utils import get_logger, read_json, read_jsonl, repair_jsonl, text_sha256, write_json
 
+
+# ---- the two prompts of the study. Their names and hashes are part of every run's fingerprint, so a changed word changes the fingerprint and
+# no finished run is mixed up with a run made with other words.
+# no_retrieval_prompt: the chain-of-thought prompt of the base paper (RAG², Sohn et al., NAACL 2025, Section 3.3, after Kim et al. 2024) word for
+# word, with the question and its options in place of [initial_query]; the paper gives no answer format, so one line is added at the end that asks
+# for a last line "Answer: <letter>" (the only change; it lets one rule read every answer).
+# passages_prompt (the researcher's design, 2026-12-04; the base paper gives no RAG prompt ◻): the same prompt with one block before "Here is the
+# question:" that lists the passages as [1], [2], ... best first. The same template serves the standard RAG, the base-paper RAG² and the proposed
+# method, so only the passages differ; its name `rag_baseline_v1` stays because it is inside every fingerprint. A question left with no passage
+# (the filter judged every one unhelpful) gets the no-retrieval prompt.
 PAPER_PROMPT = ("The following are multiple choice questions about medical knowledge. Solve them in a step-by-step fashion, "
                 "starting by summarizing the available information. Output your explanation and single option from the given "
                 "options as the final answer. Here is the question: {question}")
 ANSWER_FORMAT = "\n\nEnd your reply with one last line of the form \"Answer: <letter>\"."
-PROMPT_NAME = "rag2_cot_v1"           # the paper's prompt + ANSWER_FORMAT
-ANSWER_LINE = re.compile(r"(?m)^[\s*#>_]*(?i:(?:final\s+)?answer)\s*\**\s*[:\uff1a]\s*\**\s*\(?([A-Z])\b")
-ANSWER_PHRASE = re.compile(r"(?i:\banswer\s+is)\s*[:\uff1a]?\s*\**\s*\(?([A-Z])\b")
+DOCUMENTS = "Here are some retrieved documents; they may or may not be relevant:\n{documents}\n\n"
+RAG_PROMPT = PAPER_PROMPT.replace("Here is the question:", DOCUMENTS + "Here is the question:")
+NO_RETRIEVAL_NAME = "rag2_cot_v1"       # the paper's prompt + ANSWER_FORMAT
+PASSAGES_NAME = "rag_baseline_v1"       # the passages template + ANSWER_FORMAT
 
 
 def format_question(q):
@@ -40,16 +51,32 @@ def format_question(q):
     return q["question"] + "\n" + "\n".join(f"{letter}. {text}" for letter, text in q["options"].items())
 
 
-def llm_only_prompt(q):
+def no_retrieval_prompt(q):
     return PAPER_PROMPT.format(question=format_question(q)) + ANSWER_FORMAT
 
 
-def prompt_sha256():
+def passages_prompt(q, passages):
+    """The prompt for a question and its passages (texts, best first); no passage: the no-retrieval prompt."""
+    if not passages:
+        return no_retrieval_prompt(q)
+    documents = "\n".join(f"[{i}] {text}" for i, text in enumerate(passages, 1))
+    return RAG_PROMPT.format(documents=documents, question=format_question(q)) + ANSWER_FORMAT
+
+
+def no_retrieval_sha256():
     return hashlib.sha256((PAPER_PROMPT + ANSWER_FORMAT).encode("utf-8")).hexdigest()
 
 
-ANSWER_ANYWHERE = re.compile(r"(?i)\banswer\s*[:\uff1a]\s*\**\s*\(?([A-Z])\b")
+def passages_sha256():
+    return hashlib.sha256((RAG_PROMPT + ANSWER_FORMAT).encode("utf-8")).hexdigest()
 
+
+
+ANSWER_LINE = re.compile(r"(?m)^[\s*#>_]*(?i:(?:final\s+)?answer)\s*\**\s*[:\uff1a]\s*\**\s*\(?([A-Z])\b")
+
+ANSWER_PHRASE = re.compile(r"(?i:\banswer\s+is)\s*[:\uff1a]?\s*\**\s*\(?([A-Z])\b")
+
+ANSWER_ANYWHERE = re.compile(r"(?i)\banswer\s*[:\uff1a]\s*\**\s*\(?([A-Z])\b")
 
 def parse_answer(text, letters):
     """The chosen letter, read with the study's one answer rule: the letter of the LAST "Answer: X" line; when the reply has no such line,
@@ -61,15 +88,13 @@ def parse_answer(text, letters):
             return found[-1] if found[-1] in letters else None
     return None
 
-
 ANSWER_RULES = {"standard": parse_answer}
-STUDY_RULE = "standard"      # the answer rule of the whole study; to change it, add a rule above and change this name, then read every run again
 
+STUDY_RULE = "standard"      # the answer rule of the whole study; to change it, add a rule above and change this name, then read every run again
 
 def config_sha256(settings):
     """The fingerprint of a run's configuration (its settings, keys sorted)."""
     return hashlib.sha256(json.dumps(settings, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-
 
 def code_commit():
     """The Git commit of the code (with "+changes" when files differ from it), or None outside a Git checkout."""
@@ -79,7 +104,6 @@ def code_commit():
         return commit + ("+changes" if dirty else "")
     except (OSError, subprocess.CalledProcessError):
         return None
-
 
 def check_test_lock(results, settings, out_dir):
     """Stops a test-split run unless its configuration is frozen in results/final_protocol.json and it has not been completed."""
@@ -95,7 +119,6 @@ def check_test_lock(results, settings, out_dir):
         if read_json(info).get("status") == "complete":
             raise SystemExit(f"{out_dir}: this test run is complete; a test run is done once")
 
-
 def record_run(registry, settings, out_dir, status, answered, total):
     """Appends one line for this run to the experiment record (results/experiments.jsonl)."""
     if not registry:
@@ -108,16 +131,16 @@ def record_run(registry, settings, out_dir, status, answered, total):
     with open(registry, "a", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
-
 def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None, make_prompt=None, extra=None, limit=None, parse=None):
     """Asks every question not yet answered in out_dir/predictions.jsonl. `ask(text)` returns the reply dict of src.models.model.
-    `make_prompt(q)` builds the prompt (default: the closed-book prompt); `extra(q)` gives fields added to the question's saved record;
+    `make_prompt(q)` builds the prompt; `extra(q)` gives fields added to the question's saved record;
     `parse(text, letters)` reads the answer letter (default: the study's rule, ANSWER_RULES[STUDY_RULE]).
     With `limit`, no more than that many answers are saved in all (a short check of the settings): the run is then "stopped" and the same
     command without `limit` finishes it, asking only the rest. Returns the number of answers now saved. An API error stops the run after
     the answers already on their way are saved."""
     log = log or get_logger("run")
-    make_prompt = make_prompt or llm_only_prompt
+    if make_prompt is None:
+        raise ValueError("run needs make_prompt: the function that builds each question's prompt")
     pred_path, info_path = os.path.join(out_dir, "predictions.jsonl"), os.path.join(out_dir, "run.json")
     os.makedirs(out_dir, exist_ok=True)
     if os.path.exists(info_path):
@@ -166,6 +189,7 @@ def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None, m
                     record = {"id": q["id"], "pred": pred, "valid": pred is not None, "raw_output": reply["text"],
                               "finish_reason": reply.get("finish_reason"), "served_by": reply.get("served_by"),
                               "tokens_in": reply.get("tokens_in"), "tokens_out": reply.get("tokens_out"), "seconds": round(seconds, 2),
+                              **{k: reply[k] for k in ("logprob_sum", "logprob_tokens") if k in reply},
                               "model": settings["model"], "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
                     record.update(extra(q) if extra else {})
                     f.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -184,49 +208,60 @@ def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None, m
         raise SystemExit(f"stopped after {len(done)}/{len(questions)}: {failure}; run the same command again to continue")
     return len(done)
 
-
 def run_folder(results, system, dataset, split, model):
     return os.path.join(results, system, dataset, split, model)
 
 
-def llm_only_main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m src.main llm-only", description="The closed-book system: one model answers every "
-                                 "question of one set with the base paper's prompt.")
+def rag_main(argv, system, command, description, method_help, default_method, check_method):
+    """The run command of one retrieval-augmented system: `system` names its results folder and its settings, `check_method(method)` stops the
+    command when the method belongs to another system."""
+    ap = argparse.ArgumentParser(prog=f"python -m src.main {command}", description=description)
     ap.add_argument("--model", required=True, choices=sorted(MODELS))
-    ap.add_argument("--dataset", default="medqa", choices=sorted(DATASETS))
+    ap.add_argument("--method", default=default_method, help=method_help)
     ap.add_argument("--split", default="validation", choices=["train", "validation", "test"],
-                    help="validation for every choice (default); train only to check the answer format and to make the filter's training "
-                         "data (never to evaluate); test only for configurations frozen in results/final_protocol.json")
+                    help="validation for every choice (default); train only to check the answer format (with --limit and a search made "
+                         "with --limit; never to evaluate); test only for configurations frozen in results/final_protocol.json")
+    ap.add_argument("--k", type=int, default=5, help="passages per question (default 5)")
+    ap.add_argument("--dataset", default="medqa", choices=sorted(DATASETS))
     ap.add_argument("--workers", type=int, default=1, help="questions asked at the same time (default 1)")
-    ap.add_argument("--limit", type=int, help="train or validation only: ask no more than this many questions in all (a short, cheap check; the same command without it finishes the run)")
+    ap.add_argument("--limit", type=int, help="ask no more than this many questions in all (a short, cheap check of the settings; the same command "
+                    "without it finishes the run); train or validation only")
     ap.add_argument("--allow-paid", action="store_true", help="allow the calls, which cost credit")
-    ap.add_argument("--dry-run", action="store_true", help="print the first two prompts; no call, no key needed")
+    ap.add_argument("--dry-run", action="store_true", help="print the settings, the size of the prompts and the first two prompts; no call, no key")
     ap.add_argument("--data", default="data")
     ap.add_argument("--results", default="results")
     ap.add_argument("--env-file", default=".env")
     a = ap.parse_args(argv)
-    log = get_logger("llm-only")
-    if a.limit is not None and (a.limit < 1 or a.split == "test"):
-        raise SystemExit("--limit must be at least 1 and is not for the test split: the test split is run whole, once")
-    questions = load_questions(a.data, a.dataset, a.split)
-    qpath = question_file(a.data, a.dataset, a.split)
-    settings = {"system": "llm_only", "dataset": a.dataset, "split": a.split, "questions": qpath.replace("\\", "/"),
-                "questions_sha256": text_sha256(qpath), "model": a.model, "model_settings": MODELS[a.model], "prompt": PROMPT_NAME,
-                "prompt_sha256": prompt_sha256()}
-    out_dir = run_folder(a.results, "llm_only", a.dataset, a.split, a.model)
+    check_method(a.method)
+    if a.k < 1 or (a.limit is not None and a.limit < 1):
+        raise SystemExit("--k and --limit must be at least 1")
+    log, split = get_logger(command), a.split
+    if a.limit is not None and split == "test":
+        raise SystemExit("--limit is not for the test split: it is run whole, once")
+    questions = load_questions(a.data, a.dataset, split)
+    hits, retrieval = load_hits(a.data, a.method, split, a.k, a.limit, a.results)
+    texts = load_passages(a.data, {i for ids in hits.values() for i in ids})
+    qpath = question_file(a.data, a.dataset, split)
+    settings = {"system": system, "dataset": a.dataset, "split": split, "questions": qpath.replace("\\", "/"),
+                "questions_sha256": text_sha256(qpath), "model": a.model, "model_settings": MODELS[a.model], "prompt": PASSAGES_NAME,
+                "prompt_sha256": passages_sha256(), "retrieval": retrieval}
+
+    def make_prompt(q):
+        return passages_prompt(q, [texts[i] for i in hits[q["id"]]])
+
+    out_dir = run_folder(a.results, system, a.dataset, split, f"{a.model}__{a.method}-k{a.k}")
     if a.dry_run:
-        log.info(f"config_sha256 {config_sha256(settings)} ({a.split} split, {len(questions)} questions, {a.model})")
-        if a.split != "test":                       # test questions are never shown before the final run
-            for q in questions[:2]:
-                log.info(f"--- {q['id']}\n{llm_only_prompt(q)}")
+        asked = questions[:a.limit]
+        words = sum(len(make_prompt(q).split()) for q in asked)
+        log.info(f"config_sha256 {config_sha256(settings)} ({split} split, {len(asked)} questions, {a.model}, {a.method} k={a.k}); "
+                 f"the prompts hold {words:,} words in all (about {words * 1.4:,.0f} tokens in ◻), run folder {out_dir}")
+        if split != "test":                          # test questions are never shown before the final run
+            for q in asked[:2]:
+                log.info(f"--- {q['id']}\n{make_prompt(q)}")
         return 0
-    if a.split == "test":
+    if split == "test":
         check_test_lock(a.results, settings, out_dir)
-    if not a.allow_paid:
-        raise SystemExit(f"{a.model} costs credit. Nothing was sent. Add --allow-paid only if you mean to pay.")
-    unusable = load_env(a.env_file)
-    if unusable:
-        log.warning(f"{a.env_file}: lines {unusable} are not NAME=value and were skipped")
-    client = Client(a.model, log)
-    run(questions, client.ask, out_dir, settings, workers=a.workers, log=log, registry=os.path.join(a.results, "experiments.jsonl"), limit=a.limit)
+    client = open_paid_client(a.model, a.allow_paid, a.env_file, log)
+    run(questions, client.ask, out_dir, settings, workers=a.workers, log=log, registry=os.path.join(a.results, "experiments.jsonl"),
+        make_prompt=make_prompt, extra=lambda q: {"context_ids": hits[q["id"]]}, limit=a.limit)
     return 0

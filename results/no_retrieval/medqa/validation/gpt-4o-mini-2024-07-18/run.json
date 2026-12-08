@@ -1,18 +1,18 @@
 {
   "settings": {
-    "system": "llm_only",
+    "system": "no_retrieval",
     "dataset": "medqa",
     "split": "validation",
     "questions": "data/processed/medqa/validation.jsonl",
     "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
-    "model": "llama-3.1-8b-instruct",
+    "model": "gpt-4o-mini-2024-07-18",
     "model_settings": {
-      "id": "meta-llama/llama-3.1-8b-instruct",
+      "id": "openai/gpt-4o-mini-2024-07-18",
       "temperature": 0.0,
       "seed": 0,
       "max_tokens": 2048,
       "route": [
-        "deepinfra/fp8"
+        "openai"
       ]
     },
     "prompt": "rag2_cot_v1",
@@ -21,7 +21,7 @@
   "status": "complete",
   "answered": 1272,
   "of": 1272,
-  "config_sha256": "2acb9ad0baee7b85d9ab837cb4c5d2ffda9d110c7290ea3034173c1f88ce4949",
-  "code_commit": "bf12433c95e65944ce05b1b8ac7b72562539e5a9+changes",
+  "config_sha256": "a0f44f87e87b597c45d9011e722065ec5fcc9bc2cdefd15447823549a2b6c10d",
+  "code_commit": "46d3ec791382d24351b01417a1af513fbfbbfc49",
   "answer_rule_at_run": "standard"
 }

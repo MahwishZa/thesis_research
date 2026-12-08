@@ -1,9 +1,9 @@
 {
   "status": "NOTHING FROZEN. The research was restarted on 2026-12-07 and the earlier test configurations (old library, old limit of 1,024 output tokens) are discarded; new configurations are frozen only after validation and after the supervisor agrees.",
-  "rule": "the test split is run once per frozen configuration; a run whose config_sha256 is not listed here is refused (src/pipelines/llm_only.py)",
+  "rule": "the test split is run once per frozen configuration; a run whose config_sha256 is not listed here is refused (src/runner.py)",
   "runs": [],
   "not_frozen": [
     "everything"
   ],
-  "answer_rule_note": "The answer-reading rule is not part of the fingerprint. It is frozen with the plan before the first run of the restart (src/pipelines/llm_only.py, STUDY_RULE) and is not changed afterwards; the thesis must state that an earlier version of the study widened it after seeing test results and was discarded."
+  "answer_rule_note": "The answer-reading rule is not part of the fingerprint. It is frozen with the plan before the first run of the restart (src/runner.py, STUDY_RULE) and is not changed afterwards; the thesis must state that an earlier version of the study widened it after seeing test results and was discarded."
 }

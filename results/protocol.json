@@ -10,18 +10,18 @@
     "second_dataset": "MMLU-Med (test, 1,089 questions; the base paper's third set), prepared later as the untouched final check; Llama and Mistral first"
   },
   "experiments": {
-    "E1_closed_book": "the model answers from its own knowledge; its saved reply is also the rationale used by E3",
-    "E2_standard_rag": "the question is the search text; one pooled search over the whole library; the top k passages go in the prompt",
-    "E3_rag2": "the model's own reply (without its answer line) is the search text; one search per source; the pooled candidates are re-scored by the MedCPT cross-encoder against the ORIGINAL question (the paper's text; the released code re-scores with the search text, a discrepancy); a Flan-T5 filter trained on perplexity-based labels keeps the helpful passages; built and run step by step on validation (rationale query, then balanced search, then re-ranking, then filter)",
+    "E1_no_retrieval": "the model answers from its own knowledge; its saved reply is also the rationale used by E3",
+    "E2_standard": "the question is the search text; one pooled search over the whole library; ONE passage goes in the prompt (k = 1), as the base paper's plain-retrieval baselines (Table 2: MedCPT k = 1). The E2 runs at k = 3, 5 and 10 on validation are kept as a sensitivity analysis and as a second, tuned baseline",
+    "E3_baseline": "the model's own reply (without its answer line) is the search text; one search per source; the pooled candidates are re-scored by the MedCPT cross-encoder against the ORIGINAL question (the paper's text; the released code re-scores with the search text, a discrepancy); a Flan-T5 filter trained on perplexity-based labels keeps the helpful passages; built and run step by step on validation (rationale query, then balanced search, then re-ranking, then filter)",
     "E4_proposed": "designed after E2 and E3 have been analysed (fixed and broken answers, by source); built as a superset of E3"
   },
   "same_for_all_experiments": [
     "the question files and splits (their SHA-256 is recorded in every run)",
     "the model, its pinned host and precision, temperature 0, seed 0, the output limit",
     "the question and option layout and the base prompt wording with its last-line request 'Answer: <letter>'",
-    "the answer-reading rule (src/pipelines/llm_only.py, STUDY_RULE), frozen before any run and not changed afterwards",
+    "the answer-reading rule (src/runner.py, STUDY_RULE), frozen before any run and not changed afterwards",
     "the metric and the tests; all choices on validation; test run once per frozen configuration",
-    "for E2, E3 and E4: the library files, the MedCPT retriever, the passages template, the candidate list of k"
+    "for E2, E3 and E4: the library files, the MedCPT retriever, the passages template, the candidate list of k (E2 itself is fixed at k = 1)"
   ],
   "may_differ_by_design": [
     "whether passages are used (E1 none)",
@@ -49,7 +49,7 @@
     "note": "greedy, one host pinned per model with no fallback; the paper states no output limit (its Appendix A.3 gives only greedy decoding, temperature 0, vLLM and notes that some variability persists), so 2,048 is the researcher's choice; the share of answers cut off is reported beside every result"
   },
   "prompts": {
-    "closed_book": {
+    "no_retrieval": {
       "name": "rag2_cot_v1",
       "sha256": "bca93235d60ec6533639f29b1acf015e20ddffde4a3c7e4c645845e0706d075c",
       "text": "the base paper's chain-of-thought prompt (Section 3.3) word for word, the question and its options in place of [initial_query], plus one line asking for a last line 'Answer: <letter>'"
@@ -80,7 +80,30 @@
       5,
       10
     ],
-    "choice": "k and the passages layout are chosen on validation with the same effort for E2 and E3; ties keep the smaller k"
+    "choice": "FOLLOWING THE BASE PAPER (the researcher, 2026-12-08: \"Follow the base paper\"): E2, the plain-retrieval baseline, uses k = 1 passage as the paper's MedCPT baselines do; E3 (RAG2) and E4 choose their k on validation from the candidate list, as the paper chooses the k of RAG2 on validation (from 1 to 32 in the paper; here at most 10 because of the budget); ties keep the smaller k. Fairness check: E3 and E4 are compared both with E2 at k = 1 (the paper's baseline) and with E2 at its own best validation k (the sweep of 2026-12-08 on Llama and Mistral: Llama best k = 1, Mistral best k = 10)",
+    "e2_sweep_validation_2026_12_08": {
+      "no_retrieval": {
+        "llama-3.1-8b-instruct": 0.67,
+        "mistral-small-3.2-24b-instruct": 0.814
+      },
+      "k1": {
+        "llama-3.1-8b-instruct": 0.653,
+        "mistral-small-3.2-24b-instruct": 0.805
+      },
+      "k3": {
+        "llama-3.1-8b-instruct": 0.613,
+        "mistral-small-3.2-24b-instruct": 0.815
+      },
+      "k5": {
+        "llama-3.1-8b-instruct": 0.639,
+        "mistral-small-3.2-24b-instruct": 0.794
+      },
+      "k10": {
+        "llama-3.1-8b-instruct": 0.641,
+        "mistral-small-3.2-24b-instruct": 0.818
+      },
+      "paired_tests": "results/comparisons/standard_vs_no_retrieval.json (McNemar exact, Holm over the 8 comparisons with the closed-book runs): only Llama k = 3 differs from closed-book (-5.7 points, Holm 0.0006)"
+    }
   },
   "metrics": {
     "primary": "accuracy with Wilson's 95% score interval (Wilson 1927); the majority-letter accuracy is reported beside it",

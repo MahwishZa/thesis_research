@@ -1,6 +1,6 @@
 {
-  "settings": {
-    "system": "llm_only",
+  "run": {
+    "system": "no_retrieval",
     "dataset": "medqa",
     "split": "validation",
     "questions": "data/processed/medqa/validation.jsonl",
@@ -19,9 +19,34 @@
     "prompt_sha256": "bca93235d60ec6533639f29b1acf015e20ddffde4a3c7e4c645845e0706d075c"
   },
   "status": "complete",
+  "partial_run": false,
+  "answer_rule": "standard",
+  "questions": 1272,
   "answered": 1272,
-  "of": 1272,
-  "config_sha256": "7e09b6096aa9cce09dceca4f7fc2d1ff558dec6d02e69e114ceca8b2e822c30d",
-  "code_commit": "bf12433c95e65944ce05b1b8ac7b72562539e5a9+changes",
-  "answer_rule_at_run": "standard"
+  "correct": 1035,
+  "accuracy": 0.8137,
+  "accuracy_95ci_wilson": [
+    0.7913,
+    0.8341
+  ],
+  "readable_answers": 1271,
+  "invalid_answers": 1,
+  "refusals": 0,
+  "truncated": 1,
+  "letters_chosen": {
+    "A": 338,
+    "B": 311,
+    "C": 352,
+    "D": 270
+  },
+  "letters_true": {
+    "A": 330,
+    "B": 316,
+    "C": 352,
+    "D": 274
+  },
+  "majority_letter_accuracy": 0.2767,
+  "tokens_in": 342292,
+  "tokens_out": 639675,
+  "mean_seconds": 11.72
 }

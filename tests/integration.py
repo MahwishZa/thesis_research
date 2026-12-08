@@ -1,5 +1,5 @@
 """Integration tests: the modules working together through the command functions, on temporary files (prepare and
-prepare-medqa and build-corpus -> raw files, processed files and reports, with the downloads replaced by local fakes; the llm-only command -> its guard against paid calls and its dry run; run folders -> evaluate and compare).
+prepare-medqa and build-corpus -> raw files, processed files and reports, with the downloads replaced by local fakes; the closed command -> its guard against paid calls and its dry run; run folders -> evaluate and compare).
 No network, no key, no credit."""
 import gzip
 import hashlib
@@ -18,13 +18,16 @@ from src import utils
 from src.data import preprocessing
 from src.data.preprocessing import load_questions
 from src.evaluation import evaluate
-from src.pipelines import baseline_rag, llm_only
+from src.models import model as models
 from src.models.embeddings import article_input
+from src import runner
+from src.models import filter as flt
+from src.pipelines import baseline, no_retrieval, standard
 from collections import Counter
 
-from src import status
 from src.retrieval import corpus, indexer, retriever
 from src.utils import file_sha256, read_jsonl, text_sha256, write_json, write_jsonl, write_text
+from tests.acceptance import check_pipeline, print_status
 from tests.unit import PUBMED_XML, medqa_row, selfbiorag_archive
 
 QUESTIONS = [{"id": f"q{i}", "dataset": "medqa", "question": f"Q{i}", "options": {"A": "x", "B": "y"}, "answer": "A"} for i in range(6)]
@@ -38,14 +41,20 @@ def write_questions(folder, name, questions, split=None):
     return path
 
 
+
+def run_closed(*args, **kwargs):
+    """runner.run with the closed-book prompt, as the closed command uses it."""
+    return runner.run(*args, make_prompt=runner.no_retrieval_prompt, **kwargs)
+
+
 class LlmOnlyCommandTests(unittest.TestCase):
     def test_a_paid_run_needs_allow_paid_and_a_dry_run_needs_no_key(self):
         with tempfile.TemporaryDirectory() as d:
             write_questions(d, "medqa", QUESTIONS, "validation")
             with self.assertRaises(SystemExit):
-                llm_only.llm_only_main(["--model", "llama-3.1-8b-instruct", "--data", d])
+                no_retrieval.no_retrieval_main(["--model", "llama-3.1-8b-instruct", "--data", d])
             with mock.patch.dict(os.environ, {}, clear=True):
-                self.assertEqual(llm_only.llm_only_main(["--model", "llama-3.1-8b-instruct", "--data", d, "--dry-run"]), 0)
+                self.assertEqual(no_retrieval.no_retrieval_main(["--model", "llama-3.1-8b-instruct", "--data", d, "--dry-run"]), 0)
 
 
 class FakeClient:
@@ -59,14 +68,14 @@ class FakeClient:
 
 class TestLockAndRecordTests(unittest.TestCase):
     def command(self, d, *args):
-        with mock.patch.object(llm_only, "Client", FakeClient), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
-            return llm_only.llm_only_main(["--model", "llama-3.1-8b-instruct", "--data", d, "--results", os.path.join(d, "results"),
+        with mock.patch.object(models, "Client", FakeClient), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
+            return no_retrieval.no_retrieval_main(["--model", "llama-3.1-8b-instruct", "--data", d, "--results", os.path.join(d, "results"),
                                            "--env-file", "no-such-file", *args])
 
     def config(self, d, split):
         logging.disable(logging.NOTSET)              # the test package silences INFO lines; this test reads them
         try:
-            with self.assertLogs("llm-only", "INFO") as logs:
+            with self.assertLogs("no_retrieval", "INFO") as logs:
                 self.command(d, "--split", split, "--dry-run")
         finally:
             logging.disable(logging.INFO)
@@ -76,7 +85,7 @@ class TestLockAndRecordTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             write_questions(d, "medqa", QUESTIONS, "train")
             self.command(d, "--split", "train", "--limit", "2", "--allow-paid")
-            folder = os.path.join(d, "results", "llm_only", "medqa", "train", "llama-3.1-8b-instruct")
+            folder = os.path.join(d, "results", "no_retrieval", "medqa", "train", "llama-3.1-8b-instruct")
             self.assertEqual(len(read_jsonl(os.path.join(folder, "predictions.jsonl"))), 2)
             self.assertEqual(read_jsonl(os.path.join(d, "results", "experiments.jsonl"))[-1]["split"], "train")      # recorded like every run
             self.command(d, "--split", "train", "--allow-paid")                                                   # the same command finishes it
@@ -89,14 +98,14 @@ class TestLockAndRecordTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.command(d, "--split", "test", "--limit", "3", "--dry-run")
             self.command(d, "--limit", "3", "--allow-paid")
-            self.assertEqual(len(read_jsonl(os.path.join(d, "results", "llm_only", "medqa", "validation", "llama-3.1-8b-instruct", "predictions.jsonl"))), 3)
+            self.assertEqual(len(read_jsonl(os.path.join(d, "results", "no_retrieval", "medqa", "validation", "llama-3.1-8b-instruct", "predictions.jsonl"))), 3)
 
     def test_the_test_split_runs_only_a_frozen_configuration_and_only_once_and_every_run_is_recorded(self):
         with tempfile.TemporaryDirectory() as d:
             write_questions(d, "medqa", QUESTIONS, "validation")
             write_questions(d, "medqa", [{**q, "question": f"Secret test question {i}"} for i, q in enumerate(QUESTIONS)], "test")
             self.command(d, "--split", "validation", "--allow-paid")
-            validation_run = os.path.join(d, "results", "llm_only", "medqa", "validation", "llama-3.1-8b-instruct")
+            validation_run = os.path.join(d, "results", "no_retrieval", "medqa", "validation", "llama-3.1-8b-instruct")
             self.assertEqual(evaluate.evaluate_folder(validation_run, d)["accuracy"], 1.0)   # read against the validation file
             frozen, shown = self.config(d, "test")
             self.assertFalse(any("Secret test question" in line for line in shown))     # a dry run never shows test questions
@@ -112,15 +121,15 @@ class TestLockAndRecordTests(unittest.TestCase):
             record = read_jsonl(os.path.join(d, "results", "experiments.jsonl"))
             self.assertEqual([(r["split"], r["status"], r["answered"]) for r in record], [("validation", "complete", 6), ("test", "complete", 6)])
             self.assertEqual(record[1]["config_sha256"], frozen)
-            self.assertTrue(os.path.isfile(os.path.join(d, "results", "llm_only", "medqa", "test", "llama-3.1-8b-instruct", "run.json")))
+            self.assertTrue(os.path.isfile(os.path.join(d, "results", "no_retrieval", "medqa", "test", "llama-3.1-8b-instruct", "run.json")))
 
     def test_a_stopped_run_is_recorded_too(self):
         with tempfile.TemporaryDirectory() as d:
             registry = os.path.join(d, "experiments.jsonl")
             def failing(text):
-                raise llm_only.ApiError("HTTP 402: no credit")
+                raise runner.ApiError("HTTP 402: no credit")
             with self.assertRaises(SystemExit):
-                llm_only.run(QUESTIONS, failing, os.path.join(d, "run"), {"system": "llm_only", "dataset": "medqa", "split": "validation", "model": "m"},
+                run_closed(QUESTIONS, failing, os.path.join(d, "run"), {"system": "no_retrieval", "dataset": "medqa", "split": "validation", "model": "m"},
                              registry=registry)
             self.assertEqual([(r["status"], r["answered"]) for r in read_jsonl(registry)], [("stopped", 0)])
 
@@ -130,7 +139,7 @@ class EvaluateAndCompareTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             qs = [{"id": f"q{i}", "dataset": "medqa", "question": "Q", "options": {"A": "x", "B": "y"}, "answer": "A"} for i in range(4)]
             qpath = write_questions(d, "medqa", qs)
-            settings = {"system": "llm_only", "dataset": "medqa", "split": "test", "questions_sha256": text_sha256(qpath), "model": "m"}
+            settings = {"system": "no_retrieval", "dataset": "medqa", "split": "test", "questions_sha256": text_sha256(qpath), "model": "m"}
             runs = {}
             for name, preds in (("a", ["A", "A", "A", "B"]), ("b", ["B", "B", "A", "B"])):
                 folder = os.path.join(d, name)
@@ -833,12 +842,12 @@ class SearchCommandTests(unittest.TestCase):
         self.assertEqual(meta["rationales"]["sha256"], file_sha256(replies))
         self.assertEqual(meta["limit"], None)
         write_question_report(self.d)
-        self.assertEqual(baseline_rag.load_hits(self.d, "medcpt.rat", "validation", 2)[1]["method"], "medcpt.rat")
+        self.assertEqual(retriever.load_hits(self.d, "medcpt.rat", "validation", 2)[1]["method"], "medcpt.rat")
         write_jsonl(replies, [{"id": q["id"], "raw_output": "another " + reply(i)} for i, q in enumerate(questions)])      # the run changes
         with self.assertRaises(SystemExit):
-            baseline_rag.load_hits(self.d, "medcpt.rat", "validation", 2)
+            retriever.load_hits(self.d, "medcpt.rat", "validation", 2)
 
-    def test_a_balanced_search_takes_equal_numbers_from_each_source_and_rag2_reranks_them_against_the_original_question(self):
+    def test_a_balanced_search_takes_equal_numbers_from_each_source_and_baseline_reranks_them_against_the_original_question(self):
         questions = load_questions(self.d, "medqa", "validation")
         replies = os.path.join(self.d, "closed.jsonl")
         write_jsonl(replies, [{"id": q["id"], "raw_output": f"reasoning {i}\nAnswer: A"} for i, q in enumerate(questions)])
@@ -853,11 +862,11 @@ class SearchCommandTests(unittest.TestCase):
         search(self.d, "--method", "medcpt.rat", "--k", "100", "--rationales", replies)                          # the pooled search by the reasoning
         search(self.d, "--method", "medcpt", "--k", "100")                                                        # ... and by the question
         search(self.d, "--method", "medcpt.bal", "--k", "4")
-        search(self.d, "--method", "medcpt.rag2", "--k", "2", "--rationales", replies, reranker=Recording)
+        search(self.d, "--method", "medcpt.baseline", "--k", "2", "--rationales", replies, reranker=Recording)
         with self.assertRaises(SystemExit):
-            search(self.d, "--method", "medcpt.rag2", "--k", "2")                                                 # needs --rationales
+            search(self.d, "--method", "medcpt.baseline", "--k", "2")                                                 # needs --rationales
         with self.assertRaises(SystemExit):
-            search(self.d, "--method", "medcpt.bal", "--k", "2", "--rationales", replies)                         # and only rat/rag2 take them
+            search(self.d, "--method", "medcpt.bal", "--k", "2", "--rationales", replies)                         # and only rat/baseline take them
 
         def per_source(method, hit_id):
             hits = {h["id"]: [x["id"] for x in h["hits"]] for h in self.retrieved(method)}[hit_id]
@@ -867,22 +876,22 @@ class SearchCommandTests(unittest.TestCase):
             ids = [x["id"] for x in hit["hits"]]
             self.assertEqual(ids, [expected["textbook"][0], expected["cpg"][0], expected["pubmed"][0], expected["pmc"][0]])      # one from each, best first
         self.assertEqual(self.meta("medcpt.bal")["hits_by_source"], {s: len(questions) for s in sources})
-        for hit in self.retrieved("medcpt.rag2"):
+        for hit in self.retrieved("medcpt.baseline"):
             by_source = per_source("medcpt.rat", hit["id"])
             pool = [i for s in sources for i in by_source[s][:2]]                                                             # 2 per source, in source order
             expected = sorted(pool, key=lambda c: (-words[c], pool.index(c)))[:2]
             self.assertEqual([x["id"] for x in hit["hits"]], expected)
         self.assertEqual(set(asked), {q["question"] for q in questions})                                                      # never the reasoning
-        meta = self.meta("medcpt.rag2")
+        meta = self.meta("medcpt.baseline")
         self.assertEqual(meta["balanced"], {"sources": ["textbooks", "cpg", "pubmed", "pmc"], "hits_per_source": 2})
         self.assertEqual(meta["rerank"]["candidates_per_question"], 6)                                                # 2 + 2 + 1 + 1: PubMed and PMC have one chunk each in the test corpus
         self.assertEqual(meta["rationales"]["sha256"], file_sha256(replies))
         write_question_report(self.d)
-        self.assertEqual(baseline_rag.load_hits(self.d, "medcpt.rag2", "validation", 2)[1]["method"], "medcpt.rag2")
-        self.assertEqual(baseline_rag.load_hits(self.d, "medcpt.bal", "validation", 2)[1]["method"], "medcpt.bal")
+        self.assertEqual(retriever.load_hits(self.d, "medcpt.baseline", "validation", 2)[1]["method"], "medcpt.baseline")
+        self.assertEqual(retriever.load_hits(self.d, "medcpt.bal", "validation", 2)[1]["method"], "medcpt.bal")
         write_jsonl(replies, [{"id": q["id"], "raw_output": "other " + str(i)} for i, q in enumerate(questions)])              # the reasoning changes
         with self.assertRaises(SystemExit):
-            baseline_rag.load_hits(self.d, "medcpt.rag2", "validation", 2)
+            retriever.load_hits(self.d, "medcpt.baseline", "validation", 2)
 
 
 class AuditCorpusTests(unittest.TestCase):
@@ -1037,14 +1046,14 @@ class BaselineRagCommandTests(unittest.TestCase):
             def ask(client, text):
                 self.sent.append(text)
                 return FakeClient.ask(client, text)
-        with mock.patch.object(baseline_rag, "Client", Recording), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
-            return baseline_rag.baseline_rag_main(["--model", "llama-3.1-8b-instruct", "--method", "medcpt", "--data", self.d,
+        with mock.patch.object(models, "Client", Recording), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
+            return standard.standard_main(["--model", "llama-3.1-8b-instruct", "--method", "medcpt", "--data", self.d,
                                                    "--results", os.path.join(self.d, "results"), "--env-file", "no-such-file", *args])
 
     def test_a_dry_run_shows_the_prompt_with_the_retrieved_passages_and_needs_no_key_or_money(self):
         logging.disable(logging.NOTSET)
         try:
-            with self.assertLogs("baseline-rag", "INFO") as logs, mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertLogs("standard", "INFO") as logs, mock.patch.dict(os.environ, {}, clear=True):
                 self.assertEqual(self.command("--k", "2", "--dry-run"), 0)
         finally:
             logging.disable(logging.INFO)
@@ -1065,7 +1074,7 @@ class BaselineRagCommandTests(unittest.TestCase):
         self.retrieve("--k", "3", "--split", "test")
         logging.disable(logging.NOTSET)
         try:
-            with self.assertLogs("baseline-rag", "INFO") as logs:
+            with self.assertLogs("standard", "INFO") as logs:
                 self.command("--split", "test", "--k", "2", "--dry-run")
         finally:
             logging.disable(logging.INFO)
@@ -1089,28 +1098,28 @@ class BaselineRagCommandTests(unittest.TestCase):
         with self.assertRaises(SystemExit):                                                    # a completed test run is never repeated
             self.command("--split", "test", "--k", "2", "--allow-paid")
         self.assertEqual(len(self.sent), 6)
-        folder = os.path.join(results, "baseline_rag", "medqa", "test", "llama-3.1-8b-instruct__medcpt-k2")
+        folder = os.path.join(results, "standard", "medqa", "test", "llama-3.1-8b-instruct__medcpt-k2")
         self.assertEqual(len(read_jsonl(os.path.join(folder, "predictions.jsonl"))), 6)
         self.assertEqual([(r["split"], r["status"], r["config_sha256"]) for r in read_jsonl(os.path.join(results, "experiments.jsonl"))],
                          [("test", "complete", frozen)])
 
     def test_a_run_saves_each_answer_with_its_chunks_in_a_folder_named_by_model_method_and_k_and_is_recorded(self):
         self.command("--k", "2", "--allow-paid")
-        folder = os.path.join(self.d, "results", "baseline_rag", "medqa", "validation", "llama-3.1-8b-instruct__medcpt-k2")
+        folder = os.path.join(self.d, "results", "standard", "medqa", "validation", "llama-3.1-8b-instruct__medcpt-k2")
         predictions = read_jsonl(os.path.join(folder, "predictions.jsonl"))
         hits = {r["id"]: [h["id"] for h in r["hits"]][:2] for r in read_jsonl(os.path.join(self.d, "processed", "retrieval", "medcpt", "validation.jsonl"))}
         self.assertEqual({p["id"]: p["context_ids"] for p in predictions}, hits)
         with open(os.path.join(folder, "run.json"), encoding="utf-8") as f:
             info = json.load(f)
         self.assertEqual((info["status"], info["settings"]["system"], info["settings"]["retrieval"]["k"], info["settings"]["prompt"]),
-                         ("complete", "baseline_rag", 2, "rag_baseline_v1"))
+                         ("complete", "standard", 2, "rag_baseline_v1"))
         self.assertEqual(evaluate.evaluate_folder(folder, self.d)["accuracy"], 1.0)
         self.assertEqual(len(self.sent), 6)
-        self.assertTrue(all("Here are some retrieved documents" in text and text.endswith(llm_only.ANSWER_FORMAT) for text in self.sent))
+        self.assertTrue(all("Here are some retrieved documents" in text and text.endswith(runner.ANSWER_FORMAT) for text in self.sent))
         self.assertIn(f"[2] {self.passage[expected_hits(SEARCH_QUERIES[0], 2)[1]]}", self.sent[0])      # the second hit of the first question
         self.assertEqual([r["id"] for r in predictions], [q["id"] for q in QUESTIONS])
         self.assertEqual([(r["system"], r["status"]) for r in read_jsonl(os.path.join(self.d, "results", "experiments.jsonl"))],
-                         [("baseline_rag", "complete")])
+                         [("standard", "complete")])
         self.command("--k", "3", "--allow-paid")                                                # another k: another folder, not a clash
         self.assertEqual(len(os.listdir(os.path.dirname(folder))), 2)
 
@@ -1120,42 +1129,42 @@ class BaselineRagCommandTests(unittest.TestCase):
                 return {**FakeClient.ask(self, text), "text": "Reasoning.\nFinal answer: Answer: A"}
         results = os.path.join(self.d, "results")
         def rag(*extra):
-            with mock.patch.object(baseline_rag, "Client", Doubled), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
-                baseline_rag.baseline_rag_main(["--model", "llama-3.1-8b-instruct", "--method", "medcpt", "--k", "2", "--allow-paid", "--data", self.d,
+            with mock.patch.object(models, "Client", Doubled), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
+                standard.standard_main(["--model", "llama-3.1-8b-instruct", "--method", "medcpt", "--k", "2", "--allow-paid", "--data", self.d,
                                                 "--results", results, "--env-file", "no-such-file", *extra])
         rag()
-        folder = os.path.join(results, "baseline_rag", "medqa", "validation", "llama-3.1-8b-instruct__medcpt-k2")
+        folder = os.path.join(results, "standard", "medqa", "validation", "llama-3.1-8b-instruct__medcpt-k2")
         with open(os.path.join(folder, "run.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["answer_rule_at_run"], llm_only.STUDY_RULE)
-        self.assertEqual(llm_only.STUDY_RULE, "standard")
+            self.assertEqual(json.load(f)["answer_rule_at_run"], runner.STUDY_RULE)
+        self.assertEqual(runner.STUDY_RULE, "standard")
         self.assertTrue(all(p["valid"] and p["pred"] == "A" for p in read_jsonl(os.path.join(folder, "predictions.jsonl"))))
-        with mock.patch.object(llm_only, "Client", Doubled), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):    # closed-book: the same rule
-            llm_only.llm_only_main(["--model", "llama-3.1-8b-instruct", "--allow-paid", "--data", self.d, "--results", results, "--env-file", "no-such-file"])
-        closed = os.path.join(results, "llm_only", "medqa", "validation", "llama-3.1-8b-instruct")
-        self.assertTrue(all(p["valid"] for p in read_jsonl(os.path.join(closed, "predictions.jsonl"))))
-        for run in (folder, closed):
+        with mock.patch.object(models, "Client", Doubled), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):    # closed-book: the same rule
+            no_retrieval.no_retrieval_main(["--model", "llama-3.1-8b-instruct", "--allow-paid", "--data", self.d, "--results", results, "--env-file", "no-such-file"])
+        closed_folder = os.path.join(results, "no_retrieval", "medqa", "validation", "llama-3.1-8b-instruct")
+        self.assertTrue(all(p["valid"] for p in read_jsonl(os.path.join(closed_folder, "predictions.jsonl"))))
+        for run in (folder, closed_folder):
             self.assertEqual(evaluate.evaluate_folder(run, self.d)["accuracy"], 1.0)                    # the study rule (written)
         with open(folder + os.sep + "report.json", "rb") as f:
             before = f.read()
         def strict(text, letters):                                                                       # another rule that reads nothing
             return None
-        with mock.patch.dict(llm_only.ANSWER_RULES, {"strict": strict}):
+        with mock.patch.dict(runner.ANSWER_RULES, {"strict": strict}):
             shown = evaluate.evaluate_folder(folder, self.d, answer_rule="strict")
-            [row] = evaluate.compare_pairs([(folder, closed)], self.d, answer_rule="strict")                 # both sides read with that rule
+            [row] = evaluate.compare_pairs([(folder, closed_folder)], self.d, answer_rule="strict")                 # both sides read with that rule
         self.assertEqual((shown["accuracy"], shown["readable_answers"], shown["answer_rule"]), (0.0, 0, "strict"))
         with open(folder + os.sep + "report.json", "rb") as f:
             self.assertEqual(f.read(), before)                                                          # only the study's reading is written
         self.assertEqual((row["accuracy_a"], row["accuracy_b"]), (0.0, 0.0))
-        [row] = evaluate.compare_pairs([(folder, closed)], self.d)                                       # the study's rule by default
+        [row] = evaluate.compare_pairs([(folder, closed_folder)], self.d)                                       # the study's rule by default
         self.assertEqual((row["accuracy_a"], row["accuracy_b"]), (1.0, 1.0))
-        with mock.patch.dict(llm_only.ANSWER_RULES, {"strict": strict}), mock.patch.object(llm_only, "STUDY_RULE", "strict"):   # change the rule in one place
+        with mock.patch.dict(runner.ANSWER_RULES, {"strict": strict}), mock.patch.object(runner, "STUDY_RULE", "strict"):   # change the rule in one place
             self.assertEqual(evaluate.evaluate_folder(folder, self.d, answer_rule="study")["answer_rule"], "strict")
             self.assertEqual(evaluate.evaluate_folder(folder, self.d, answer_rule="study")["accuracy"], 0.0)
         self.assertEqual(evaluate.evaluate_folder(folder, self.d)["accuracy"], 1.0)                      # and back; the saved replies never changed
         rag("--limit", "1")                                                                              # a finished run is not asked again
 
     def test_a_limit_asks_only_the_first_questions_and_the_same_command_without_it_finishes_the_run_at_no_repeat_cost(self):
-        folder = os.path.join(self.d, "results", "baseline_rag", "medqa", "validation", "llama-3.1-8b-instruct__medcpt-k2")
+        folder = os.path.join(self.d, "results", "standard", "medqa", "validation", "llama-3.1-8b-instruct__medcpt-k2")
         self.command("--k", "2", "--allow-paid", "--limit", "2")
         with open(os.path.join(folder, "run.json"), encoding="utf-8") as f:
             info = json.load(f)
@@ -1185,7 +1194,7 @@ class BaselineRagCommandTests(unittest.TestCase):
             f.write(b"\x01\x00")
         with self.assertRaises(SystemExit):
             self.command("--k", "2", "--allow-paid")                                           # the index changed
-        self.assertFalse(os.path.exists(os.path.join(self.d, "results", "baseline_rag")))
+        self.assertFalse(os.path.exists(os.path.join(self.d, "results", "standard")))
 
     def test_a_format_check_on_train_questions_needs_a_search_that_covers_them_and_never_runs_the_whole_split_on_a_partial_search(self):
         write_questions(self.d, "medqa", [{**q, "question": f"Train question {i} fever"} for i, q in enumerate(QUESTIONS)], "train")
@@ -1195,7 +1204,7 @@ class BaselineRagCommandTests(unittest.TestCase):
         self.retrieve("--split", "train", "--limit", "3", "--k", "3")
         logging.disable(logging.NOTSET)
         try:
-            with self.assertLogs("baseline-rag", "INFO") as logs:
+            with self.assertLogs("standard", "INFO") as logs:
                 self.command("--split", "train", "--k", "2", "--limit", "2", "--dry-run")      # a dry run of a partial search does not fail
         finally:
             logging.disable(logging.INFO)
@@ -1206,7 +1215,7 @@ class BaselineRagCommandTests(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.command("--split", "train", "--k", "2", "--limit", "3", "--allow-paid")
         self.assertEqual(len(self.sent), 3)
-        folder = os.path.join(results, "baseline_rag", "medqa", "train", "llama-3.1-8b-instruct__medcpt-k2")
+        folder = os.path.join(results, "standard", "medqa", "train", "llama-3.1-8b-instruct__medcpt-k2")
         predictions = read_jsonl(os.path.join(folder, "predictions.jsonl"))
         self.assertEqual([p["id"] for p in predictions], [q["id"] for q in QUESTIONS[:3]])
         self.assertTrue(all(len(p["context_ids"]) == 2 for p in predictions))
@@ -1237,6 +1246,326 @@ class BaselineRagCommandTests(unittest.TestCase):
 
 
 @NEEDS_NUMPY
+class FilterLabelsCommandTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.d = self.dir.name
+        self.calls, self.routes = [], []
+        write_corpus(self.d, SEARCH_CORPUS)
+        write_questions(self.d, "medqa", [{**q, "question": f"Train question {i} fever"} for i, q in enumerate(QUESTIONS)], "train")
+        build_fake_index(self.d)
+        search(self.d, "--method", "medcpt", "--split", "train", "--limit", "4", "--k", "3")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def client(self, probs=True):
+        calls = self.calls
+
+        class Fake:
+            def __init__(fake, name, log=None, logprobs=False, route=None):
+                self.assertTrue(logprobs)                                    # the labels need the log-probabilities of the reasoning
+                self.routes.append(route)
+
+            def ask(fake, text):
+                calls.append(text)
+                reply = {"text": "Reasoning.\nAnswer: " + ("A" if len(text) % 3 else "B"), "finish_reason": "stop", "served_by": "fake@host",
+                         "tokens_in": 10, "tokens_out": 5}
+                return {**reply, "logprob_sum": -float(len(text) % 7 + 1), "logprob_tokens": 5} if probs else reply
+        return Fake
+
+    def command(self, *args, probs=True):
+        with mock.patch.object(models, "Client", self.client(probs)), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
+            return flt.filter_labels_main(["--model", "llama-3.1-8b-instruct", "--questions", "4", "--data", self.d,
+                                                     "--results", os.path.join(self.d, "results"), "--env-file", "no-such-file", *args])    # a later --questions wins
+
+    def folder(self):
+        return os.path.join(self.d, "processed", "filter", "llama-3.1-8b-instruct")
+
+    def test_a_dry_run_counts_the_calls_and_writes_nothing_and_a_paid_run_needs_allow_paid(self):
+        logging.disable(logging.NOTSET)
+        try:
+            with self.assertLogs("filter-labels", "INFO") as logs, mock.patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(self.command("--dry-run"), 0)
+        finally:
+            logging.disable(logging.INFO)
+        self.assertIn("4 closed-book calls and 12 one-passage calls", "\n".join(logs.output))
+        with self.assertRaises(SystemExit):
+            self.command()
+        self.assertEqual(self.calls, [])
+        self.assertFalse(os.path.exists(self.folder()))
+
+    def test_every_question_is_asked_closed_book_and_with_each_of_its_passages_and_labelled_by_the_papers_tree(self):
+        self.command("--allow-paid")
+        self.assertEqual(len(self.calls), 4 + 12)
+        self.assertEqual(sum("retrieved documents" in c for c in self.calls), 12)
+        rows = read_jsonl(os.path.join(self.folder(), "labels.jsonl"))
+        self.assertEqual(sorted(r["id"] for r in rows), sorted(f"{q['id']}#{k}" for q in QUESTIONS[:4] for k in (1, 2, 3)))
+        with open(os.path.join(self.folder(), "report.json"), encoding="utf-8") as f:
+            report = json.load(f)
+        self.assertEqual((report["pairs"], sum(report["labels"].values()), report["pairs_with_perplexity"], report["correctness_only"]), (12, 12, 12, False))
+        self.assertIsNotNone(report["tau"])
+        closed = {r["id"]: r for r in read_jsonl(os.path.join(self.folder(), "closed", "predictions.jsonl"))}
+        pairs = {r["id"]: r for r in read_jsonl(os.path.join(self.folder(), "pairs", "predictions.jsonl"))}
+        self.assertTrue(all("logprob_sum" in r for r in [*closed.values(), *pairs.values()]))            # kept with every saved reply
+        self.assertEqual({r["id"]: r["label"] for r in rows}, {r["id"]: r["label"] for r in flt.make_labels(
+            load_questions(self.d, "medqa", "train")[:4], closed, pairs)[0]})
+        hits = {r["id"]: [h["id"] for h in r["hits"]] for r in read_jsonl(os.path.join(self.d, "processed", "retrieval", "medcpt", "train.jsonl"))}
+        self.assertTrue(all(r["chunk_id"] == hits[r["question_id"]][r["rank"] - 1] for r in rows))        # the pair's passage is the question's rank-th hit
+        self.assertEqual([r["system"] for r in read_jsonl(os.path.join(self.d, "results", "experiments.jsonl"))], ["filter_labels_closed", "filter_labels_pairs"])
+        self.command("--allow-paid")                                                                      # finished: nothing is asked again
+        self.assertEqual(len(self.calls), 16)
+
+    def test_a_later_run_with_more_questions_goes_on_and_asks_only_for_the_new_ones(self):
+        search(self.d, "--method", "medcpt", "--split", "train", "--limit", "2", "--k", "3")
+        self.command("--allow-paid", "--questions", "2")
+        self.assertEqual(len(self.calls), 2 + 6)
+        search(self.d, "--method", "medcpt", "--split", "train", "--limit", "4", "--k", "3")           # a longer search: its file (and hash) is another
+        self.command("--allow-paid", "--questions", "4")                                                 # the search covers 4 questions
+        self.assertEqual(len(self.calls), 4 + 12)                                                        # 2 + 6 already asked, 2 + 6 new
+        rows = read_jsonl(os.path.join(self.folder(), "labels.jsonl"))
+        self.assertEqual(sorted(r["question_id"] for r in rows), sorted(q["id"] for q in QUESTIONS[:4] for _ in range(3)))
+
+    def test_another_host_can_be_named_for_the_labels_and_is_recorded_in_the_settings(self):
+        self.command("--allow-paid", "--route", "coreweave/bf16")
+        self.assertEqual(self.routes, ["coreweave/bf16"])
+        with open(os.path.join(self.folder(), "report.json"), encoding="utf-8") as f:
+            report = json.load(f)
+        self.assertEqual((report["closed_settings"]["model_settings"]["route"], report["pair_settings"]["model_settings"]["route"]),
+                         (["coreweave/bf16"], ["coreweave/bf16"]))
+
+    def test_a_host_without_log_probabilities_stops_the_labelling_unless_correctness_only_is_asked_for(self):
+        with self.assertRaises(SystemExit):
+            self.command("--allow-paid", probs=False)
+        self.assertFalse(os.path.exists(os.path.join(self.folder(), "labels.jsonl")))
+        calls = len(self.calls)                                                                         # the saved replies are kept: no new calls
+        self.command("--allow-paid", "--correctness-only", probs=False)
+        self.assertEqual(len(self.calls), calls)
+        with open(os.path.join(self.folder(), "report.json"), encoding="utf-8") as f:
+            report = json.load(f)
+        self.assertEqual((report["tau"], report["pairs_with_perplexity"], report["correctness_only"]), (None, 0, True))
+        self.assertEqual(report["labels"]["helpful"] + report["labels"]["not_helpful"] + report["labels"]["discard"], 12)
+
+    def test_the_train_search_must_cover_the_questions_asked(self):
+        with self.assertRaises(SystemExit):
+            flt.filter_labels_main(["--model", "llama-3.1-8b-instruct", "--questions", "5", "--data", self.d, "--dry-run"])     # searched 4
+        with self.assertRaises(SystemExit):
+            flt.filter_labels_main(["--model", "llama-3.1-8b-instruct", "--questions", "4", "--per-question", "4", "--data", self.d, "--dry-run"])
+
+
+class FakeFilter:
+    """Stands in for the Flan-T5 filter: a passage that mentions Aspirin is helpful (probability 0.9), any other 0.1; keeps the best epoch's file."""
+    trained, saves = [], []
+
+    @classmethod
+    def new(cls, base=None, device=None, seed=0):
+        return cls()
+
+    @classmethod
+    def load(cls, folder, device=None):
+        return cls()
+
+    def train(self, train, held, epochs, lr, micro_batch, accumulate, optimizer, seed, log, on_epoch=None):
+        FakeFilter.trained.append({"train": train, "held": held, "epochs": epochs, "lr": lr, "optimizer": optimizer, "batch": micro_batch * accumulate})
+        history = []
+        for epoch in range(1, epochs + 1):
+            self.epoch = epoch
+            metrics = {"epoch": epoch, "train_loss": 1.0 / epoch,        # recall is best at epoch 2, the AUC at epoch 3
+                       "held_out": {"recall": [0.5, 0.7, 0.6, 0.6, 0.6][epoch - 1], "auc": [0.5, 0.6, 0.9, 0.8, 0.7][epoch - 1]}}
+            history.append(metrics)
+            on_epoch(epoch, metrics)
+        return history
+
+    def save(self, folder):
+        os.makedirs(folder, exist_ok=True)
+        write_text(os.path.join(folder, "model.safetensors"), f"weights of epoch {self.epoch}\n")
+        FakeFilter.saves.append(self.epoch)
+
+    def probabilities(self, inputs, batch_size=16):
+        return [0.9 if "Evidence: Aspirin" in text.replace("Evidence: Aspirin and", "Evidence: Aspirin") else 0.1 for text in inputs]
+
+
+@NEEDS_NUMPY
+class RagFilterCommandTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.d = self.dir.name
+        FakeFilter.trained, FakeFilter.saves = [], []
+        write_corpus(self.d, SEARCH_CORPUS)
+        write_questions(self.d, "medqa", [{**q, "question": f"Train question {i} fever"} for i, q in enumerate(QUESTIONS)], "train")
+        write_questions(self.d, "medqa", [{**q, "question": text} for q, text in zip(QUESTIONS, SEARCH_QUERIES, strict=True)], "validation")
+        build_fake_index(self.d)
+        search(self.d, "--method", "medcpt", "--split", "train", "--limit", "4", "--k", "3")
+        search(self.d, "--method", "medcpt", "--split", "validation", "--k", "3")
+        hits = read_jsonl(os.path.join(self.d, "processed", "retrieval", "medcpt", "train.jsonl"))
+        self.labels = [{"id": f"{r['id']}#{k}", "question_id": r["id"], "chunk_id": h["id"], "rank": k, "label": ["helpful", "not_helpful", "discard"][(n + k) % 3]}
+                       for n, r in enumerate(hits) for k, h in enumerate(r["hits"], 1)]
+        self.folder = os.path.join(self.d, "processed", "filter", "llama-3.1-8b-instruct")
+        write_jsonl(os.path.join(self.folder, "labels.jsonl"), self.labels)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def train(self, *args):
+        with mock.patch.object(flt, "Filter", FakeFilter):
+            return flt.filter_train_main(["--model", "llama-3.1-8b-instruct", "--data", self.d, *args])
+
+    def apply(self, *args, method="medcpt", split="validation"):
+        with mock.patch.object(flt, "Filter", FakeFilter):
+            return flt.filter_apply_main(["--filter", "llama-3.1-8b-instruct", "--method", method, "--split", split, "--data", self.d, *args])
+
+    def test_training_uses_the_helpful_and_not_helpful_pairs_keeps_the_best_epoch_and_records_it(self):
+        with mock.patch.object(flt, "held_out", lambda question_id, share=0.1: question_id in ("q2", "q3")):         # two questions are held out
+            self.train("--epochs", "3", "--lr", "0.001", "--optimizer", "adafactor", "--micro-batch", "2", "--accumulate", "3")
+        [call] = FakeFilter.trained
+        self.assertEqual((call["epochs"], call["lr"], call["optimizer"], call["batch"]), (3, 0.001, "adafactor", 6))
+        used = len(call["train"]) + len(call["held"])
+        self.assertEqual(used, sum(1 for r in self.labels if r["label"] != "discard"))                  # discarded pairs are not trained on
+        self.assertEqual(FakeFilter.saves, [1, 2, 3])                                                   # each epoch had a better AUC than the one before
+        with open(os.path.join(self.folder, "training.json"), encoding="utf-8") as f:
+            record = json.load(f)
+        self.assertEqual((record["kept_epoch"], record["kept_held_out_score"], record["train_pairs"], record["held_out_pairs"]),
+                         (3, 0.9, len(call["train"]), len(call["held"])))                               # the AUC decides, not the recall at 0.5
+        held = FakeFilter().probabilities([h[0] for h in call["held"]])
+        expected, at = flt.choose_threshold(held, [h[1] for h in call["held"]])
+        self.assertGreater(len(call["held"]), 1)
+        self.assertEqual((record["threshold"], record["held_out_recall_at_threshold"]), (expected, at))
+        self.assertIn(expected, (0.1, 0.9))                                                                 # chosen among the values the filter gave
+        weights = os.path.join(self.folder, "model", "model.safetensors")
+        self.assertEqual(record["weights_sha256"], file_sha256(weights))
+        with open(weights, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "weights of epoch 3\n")
+        self.assertEqual(record["labels_sha256"], file_sha256(os.path.join(self.folder, "labels.jsonl")))
+
+    def test_a_stopped_training_leaves_the_record_of_the_kept_epoch_and_a_finished_one_marks_it_complete(self):
+        class Stopped(FakeFilter):
+            def train(self, train, held, epochs, lr, micro_batch, accumulate, optimizer, seed, log, on_epoch=None):
+                for epoch in (1, 2):
+                    self.epoch = epoch
+                    on_epoch(epoch, {"epoch": epoch, "train_loss": 1.0, "held_out": {"recall": 0.5, "auc": [0.4, 0.6][epoch - 1]}})
+                raise KeyboardInterrupt                                                  # Ctrl+C after epoch 2
+        with mock.patch.object(flt, "Filter", Stopped), self.assertRaises(KeyboardInterrupt):
+            flt.filter_train_main(["--model", "llama-3.1-8b-instruct", "--data", self.d])
+        with open(os.path.join(self.folder, "training.json"), encoding="utf-8") as f:
+            record = json.load(f)
+        self.assertEqual((record["complete"], record["epochs_done"], record["kept_epoch"], record["kept_held_out_score"]), (False, 2, 2, 0.6))
+        self.assertEqual(len(record["history"]), 2)
+        self.assertEqual(record["weights_sha256"], file_sha256(os.path.join(self.folder, "model", "model.safetensors")))
+        self.train("--epochs", "3")                                                        # a finished run replaces it
+        with open(os.path.join(self.folder, "training.json"), encoding="utf-8") as f:
+            record = json.load(f)
+        self.assertEqual((record["complete"], record["epochs_done"]), (True, 3))
+
+    def test_apply_uses_the_cut_off_saved_by_training_unless_one_is_given(self):
+        self.train()
+        path = os.path.join(self.folder, "training.json")
+        with open(path, encoding="utf-8") as f:
+            record = json.load(f)
+        out = os.path.join(self.d, "processed", "retrieval", "medcpt+filter", "validation.json")
+
+        def helpful():
+            with open(out, encoding="utf-8") as f:
+                return json.load(f)["filter"]
+
+        for cut, everything in ((0.05, True), (0.95, False)):                       # the filter's probabilities are 0.1 and 0.9
+            write_json(path, {**record, "threshold": cut})
+            self.apply()
+            info = helpful()
+            self.assertEqual(info["threshold"], cut)
+            self.assertEqual(info["helpful"] == info["pairs"], everything)
+        self.apply("--threshold", "0.5")                                            # an explicit cut-off wins
+        self.assertEqual(helpful()["threshold"], 0.5)
+        os.remove(path)                                                             # no training record: the old default
+        self.apply()
+        self.assertEqual(helpful()["threshold"], 0.5)
+
+    def test_a_check_run_keeps_nothing_and_bad_labels_stop_the_command(self):
+        self.train("--limit-examples", "3", "--epochs", "1")
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, "training_check.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "training.json")) or os.path.exists(os.path.join(self.folder, "model")))
+        write_jsonl(os.path.join(self.folder, "labels.jsonl"), [{**r, "label": "helpful"} for r in self.labels])           # one kind of label only
+        with self.assertRaises(SystemExit):
+            self.train()
+        os.remove(os.path.join(self.folder, "labels.jsonl"))
+        with self.assertRaises(SystemExit):
+            self.train()
+        with self.assertRaises(SystemExit):
+            self.train("--epochs", "0")
+
+    def test_the_filter_marks_every_hit_and_baseline_asks_only_with_the_helpful_ones_of_the_first_k(self):
+        with self.assertRaises(SystemExit):
+            self.apply()                                                                                # not trained yet
+        self.train()
+        self.apply()
+        out = os.path.join(self.d, "processed", "retrieval", "medcpt+filter")
+        rows = read_jsonl(os.path.join(out, "validation.jsonl"))
+        base = {r["id"]: r["hits"] for r in read_jsonl(os.path.join(self.d, "processed", "retrieval", "medcpt", "validation.jsonl"))}
+        passage = {c["id"]: c["text"] for c in SEARCH_CHUNKS}
+        for r in rows:
+            self.assertEqual([h["id"] for h in r["hits"]], [h["id"] for h in base[r["id"]]])             # the same hits in the same order
+            self.assertEqual([h["helpful"] for h in r["hits"]], [passage[h["id"]].startswith("Aspirin") for h in r["hits"]])
+            self.assertTrue(all(h["p_helpful"] in (0.9, 0.1) for h in r["hits"]))
+        with open(os.path.join(out, "validation.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+        self.assertEqual((meta["method"], meta["source_search"]["sha256"], meta["filter"]["weights"]["sha256"]),
+                         ("medcpt+filter", file_sha256(os.path.join(self.d, "processed", "retrieval", "medcpt", "validation.jsonl")),
+                          file_sha256(os.path.join(self.folder, "model", "model.safetensors"))))
+        self.assertEqual(meta["filter"]["helpful"], sum(h["helpful"] for r in rows for h in r["hits"]))
+        self.apply("--threshold", "0.9")                                                                  # "above" the threshold: 0.9 is not above 0.9
+        with open(os.path.join(out, "validation.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["filter"]["helpful"], 0)
+        self.apply()
+        for k in (1, 2, 3):
+            kept, info = retriever.load_hits(self.d, "medcpt+filter", "validation", k)
+            self.assertEqual(kept, {r["id"]: [h["id"] for h in r["hits"][:k] if h["helpful"]] for r in rows})
+            self.assertEqual(info["method"], "medcpt+filter")
+        kept, _ = retriever.load_hits(self.d, "medcpt+filter", "validation", 1)
+        self.assertTrue(any(not ids for ids in kept.values()) and any(ids for ids in kept.values()))        # with k = 1 both cases occur in this test
+        sent = []
+
+        class Recording(FakeClient):
+            def ask(client, text):
+                sent.append(text)
+                return FakeClient.ask(client, text)
+        with mock.patch.object(models, "Client", Recording), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
+            baseline.baseline_main(["--model", "llama-3.1-8b-instruct", "--method", "medcpt+filter", "--k", "1", "--allow-paid", "--data", self.d,
+                                     "--results", os.path.join(self.d, "results"), "--env-file", "no-such-file"])
+        self.assertEqual(sum("retrieved documents" in text for text in sent), sum(1 for ids in kept.values() if ids))
+        self.assertEqual(sum("retrieved documents" not in text and text.startswith(runner.PAPER_PROMPT.split("{")[0]) for text in sent),
+                         sum(1 for ids in kept.values() if not ids))                                     # no helpful passage: the closed-book prompt
+        folder = os.path.join(self.d, "results", "baseline", "medqa", "validation", "llama-3.1-8b-instruct__medcpt+filter-k1")
+        self.assertEqual({p["id"]: p["context_ids"] for p in read_jsonl(os.path.join(folder, "predictions.jsonl"))}, kept)
+
+    def test_a_filtered_search_goes_stale_with_its_search_or_its_filter_and_cannot_be_made_by_retrieve(self):
+        self.train()
+        self.apply()
+        retriever.load_hits(self.d, "medcpt+filter", "validation", 2)
+        with self.assertRaises(SystemExit):
+            self.apply(method="medcpt+filter")
+        with self.assertRaises(SystemExit):
+            search(self.d, "--method", "medcpt+filter")
+        with open(os.path.join(self.d, "processed", "medqa", "validation.jsonl"), "ab") as f:            # the questions of the search changed
+            f.write(b"\n")
+        with self.assertRaises(SystemExit):
+            self.apply()
+        with open(os.path.join(self.d, "processed", "medqa", "validation.jsonl"), "rb") as f:
+            text = f.read()
+        with open(os.path.join(self.d, "processed", "medqa", "validation.jsonl"), "wb") as f:
+            f.write(text[:-1])
+        weights = os.path.join(self.folder, "model", "model.safetensors")
+        with open(weights, "a", encoding="utf-8") as f:
+            f.write("changed\n")
+        with self.assertRaises(SystemExit):
+            retriever.load_hits(self.d, "medcpt+filter", "validation", 2)                           # another filter than the one that judged
+        self.train()
+        search(self.d, "--method", "medcpt", "--split", "validation", "--k", "4")                       # the search changes: the filtered one is stale
+        with self.assertRaises(SystemExit):
+            retriever.load_hits(self.d, "medcpt+filter", "validation", 2)
+        self.apply()
+        self.assertEqual(len(retriever.load_hits(self.d, "medcpt+filter", "validation", 2)[0]), 6)
+
+
+@NEEDS_NUMPY
 class StatusTests(unittest.TestCase):
     def build(self, d):
         """A small but complete pipeline in d: questions with their report, corpus, MedCPT index, search, leakage report, one finished run."""
@@ -1251,19 +1580,19 @@ class StatusTests(unittest.TestCase):
         build_fake_index(d)
         search(d, "--method", "medcpt", "--k", "3")
         corpus.check_leakage_main(["--data", d])
-        with mock.patch.object(baseline_rag, "Client", FakeClient), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
-            baseline_rag.baseline_rag_main(["--model", "llama-3.1-8b-instruct", "--method", "medcpt", "--k", "2", "--allow-paid", "--data", d,
+        with mock.patch.object(models, "Client", FakeClient), mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "x"}):
+            standard.standard_main(["--model", "llama-3.1-8b-instruct", "--method", "medcpt", "--k", "2", "--allow-paid", "--data", d,
                                             "--results", self.results, "--env-file", "no-such-file"])
-        self.run_folder = os.path.join(self.results, "baseline_rag", "medqa", "validation", "llama-3.1-8b-instruct__medcpt-k2")
+        self.run_folder = os.path.join(self.results, "standard", "medqa", "validation", "llama-3.1-8b-instruct__medcpt-k2")
 
     def levels(self, d, **kwargs):
-        return {stage: level for level, stage, _ in status.check_pipeline(d, self.results, **kwargs)}
+        return {stage: level for level, stage, _ in check_pipeline(d, self.results, **kwargs)}
 
     def test_a_complete_pipeline_has_nothing_to_do_and_no_problem(self):
         with tempfile.TemporaryDirectory() as d:
             self.build(d)
             self.assertEqual({s: level for s, level in self.levels(d).items() if level != "ok"}, {})
-            self.assertEqual(status.status_main(["--data", d, "--results", self.results]), 0)
+            self.assertEqual(print_status(d, self.results, out=lambda line: None), 0)
 
     def test_each_kind_of_damage_is_reported_as_a_problem_or_a_job_to_do(self):
         def append(path, data=b"\n"):
@@ -1282,8 +1611,8 @@ class StatusTests(unittest.TestCase):
                                  {"search medcpt validation": "TODO"}),
             "a search of other questions": (lambda d: edit_search_meta(d), {"search medcpt validation": "PROBLEM"}),
             "a half-written answer": (lambda d: append(os.path.join(self.run_folder, "predictions.jsonl"), b'{"id": "q9", "pr'),
-                                      {"run baseline_rag/medqa/validation/llama-3.1-8b-instruct__medcpt-k2": "PROBLEM"}),
-            "a stopped run": (lambda d: stop_run(self.run_folder), {"run baseline_rag/medqa/validation/llama-3.1-8b-instruct__medcpt-k2": "TODO"}),
+                                      {"run standard/medqa/validation/llama-3.1-8b-instruct__medcpt-k2": "PROBLEM"}),
+            "a stopped run": (lambda d: stop_run(self.run_folder), {"run standard/medqa/validation/llama-3.1-8b-instruct__medcpt-k2": "TODO"}),
         }
 
         def update_corpus_sha(d):
@@ -1311,7 +1640,7 @@ class StatusTests(unittest.TestCase):
                 levels = self.levels(d)
                 for stage, level in expected.items():
                     self.assertEqual(levels[stage], level, stage)
-                self.assertEqual(status.status_main(["--data", d, "--results", self.results]),
+                self.assertEqual(print_status(d, self.results, out=lambda line: None),
                                  1 if "PROBLEM" in expected.values() else 0)
 
     def test_quick_does_not_hash_the_large_index_files(self):

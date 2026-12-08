@@ -5,6 +5,7 @@ import http.client
 import importlib.util
 import io
 import json
+import math
 import os
 import re
 import struct
@@ -18,11 +19,18 @@ from src import main
 from src.data import preprocessing
 from src.evaluation import evaluate, metrics
 from src.models import model
-from src.pipelines import baseline_rag, llm_only
 from src.models import embeddings
+from src import runner
+from src.models import filter as flt
 from src.retrieval import corpus, indexer, retriever
 from src import utils
 from src.utils import read_jsonl, text_sha256, write_text
+
+
+
+def run_closed(*args, **kwargs):
+    """runner.run with the closed-book prompt, as the closed command uses it."""
+    return runner.run(*args, make_prompt=runner.no_retrieval_prompt, **kwargs)
 
 
 class GluedWordsTests(unittest.TestCase):
@@ -354,7 +362,7 @@ class PromptAndAnswerTests(unittest.TestCase):
          "answer": "C"}
 
     def test_the_prompt_is_the_papers_prompt_with_the_question_options_and_one_format_line(self):
-        text = llm_only.llm_only_prompt(self.q)
+        text = runner.no_retrieval_prompt(self.q)
         self.assertTrue(text.startswith("The following are multiple choice questions about medical knowledge. Solve them in a "
                                         "step-by-step fashion, starting by summarizing the available information. Output your "
                                         "explanation and single option from the given options as the final answer. Here is the "
@@ -369,7 +377,7 @@ class PromptAndAnswerTests(unittest.TestCase):
                  "The answer is a combination of factors.": None, "Final answer: B": "B"}
         for text, expected in cases.items():
             with self.subTest(text=text):
-                self.assertEqual(llm_only.parse_answer(text, letters), expected)
+                self.assertEqual(runner.parse_answer(text, letters), expected)
 
     def test_the_answer_rule_reads_a_doubled_label_and_lets_a_clear_last_line_win(self):
         letters = list("ABCD")
@@ -379,14 +387,26 @@ class PromptAndAnswerTests(unittest.TestCase):
                  "Some reasoning.\nAnswer: C": "C", "The answer is B.\nAnswer: A": "A", "Answer: Intubation (C)": None}
         for text, expected in cases.items():
             with self.subTest(text=text):
-                self.assertEqual(llm_only.parse_answer(text, letters), expected)
-        self.assertEqual(sorted(llm_only.ANSWER_RULES), ["standard"])
-        self.assertEqual(llm_only.STUDY_RULE, "standard")                                              # the study's one rule
+                self.assertEqual(runner.parse_answer(text, letters), expected)
+        self.assertEqual(sorted(runner.ANSWER_RULES), ["standard"])
+        self.assertEqual(runner.STUDY_RULE, "standard")                                              # the study's one rule
+
+
+class EngineTests(unittest.TestCase):
+    def test_the_fingerprint_does_not_depend_on_the_order_of_the_settings(self):
+        self.assertEqual(runner.config_sha256({"a": 1, "b": {"x": 1, "y": 2}}), runner.config_sha256({"b": {"y": 2, "x": 1}, "a": 1}))
+        self.assertNotEqual(runner.config_sha256({"a": 1}), runner.config_sha256({"a": 2}))
+
+    def test_a_run_without_a_prompt_function_is_refused_before_anything_is_asked(self):
+        asked = []
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
+            runner.run([{"id": "q", "question": "Q", "options": {"A": "x"}, "answer": "A"}], asked.append, d, {"model": "m", "dataset": "d"})
+        self.assertEqual(asked, [])
 
 
 class RunTests(unittest.TestCase):
     questions = [{"id": f"q{i}", "dataset": "medqa", "question": f"Q{i}", "options": {"A": "x", "B": "y"}, "answer": "A"} for i in range(6)]
-    settings = {"system": "llm_only", "dataset": "medqa", "model": "fake", "prompt": llm_only.PROMPT_NAME}
+    settings = {"system": "no_retrieval", "dataset": "medqa", "model": "fake", "prompt": runner.NO_RETRIEVAL_NAME}
 
     def fake(self, calls, fail_on=None, refuse_on=None):
         def ask(text):
@@ -403,13 +423,13 @@ class RunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             calls = []
             with self.assertRaises(SystemExit):
-                llm_only.run(self.questions, self.fake(calls, fail_on="Q3"), d, self.settings)
+                run_closed(self.questions, self.fake(calls, fail_on="Q3"), d, self.settings)
             saved = read_jsonl(os.path.join(d, "predictions.jsonl"))
             self.assertEqual(sorted(p["id"] for p in saved), ["q0", "q1", "q2"])
             with open(os.path.join(d, "run.json"), encoding="utf-8") as f:
                 self.assertEqual(json.load(f)["status"], "stopped")
             calls.clear()
-            llm_only.run(self.questions, self.fake(calls), d, self.settings)
+            run_closed(self.questions, self.fake(calls), d, self.settings)
             self.assertEqual(calls, ["Q3", "Q4", "Q5"])
             saved = read_jsonl(os.path.join(d, "predictions.jsonl"))
             self.assertEqual(sorted(p["id"] for p in saved), [f"q{i}" for i in range(6)])
@@ -419,20 +439,20 @@ class RunTests(unittest.TestCase):
 
     def test_a_run_cut_in_the_middle_of_a_write_resumes_and_asks_the_half_written_question_again(self):
         with tempfile.TemporaryDirectory() as d:
-            llm_only.run(self.questions, self.fake([]), d, self.settings)
+            run_closed(self.questions, self.fake([]), d, self.settings)
             path = os.path.join(d, "predictions.jsonl")
             with open(path, "rb") as f:
                 lines = f.read().splitlines(keepends=True)
             with open(path, "wb") as f:
                 f.write(b"".join(lines[:4]) + lines[4][:30])                      # the power failed while q4 was being written
             calls = []
-            llm_only.run(self.questions, self.fake(calls), d, self.settings)
+            run_closed(self.questions, self.fake(calls), d, self.settings)
             self.assertEqual(calls, ["Q4", "Q5"])
             self.assertEqual(sorted(p["id"] for p in read_jsonl(path)), [f"q{i}" for i in range(6)])
 
     def test_a_refusal_is_saved_as_an_invalid_answer_and_the_run_goes_on(self):
         with tempfile.TemporaryDirectory() as d:
-            llm_only.run(self.questions, self.fake([], refuse_on="Q2"), d, self.settings)
+            run_closed(self.questions, self.fake([], refuse_on="Q2"), d, self.settings)
             saved = {p["id"]: p for p in read_jsonl(os.path.join(d, "predictions.jsonl"))}
             self.assertEqual(len(saved), 6)
             self.assertIsNone(saved["q2"]["pred"])
@@ -440,14 +460,14 @@ class RunTests(unittest.TestCase):
 
     def test_several_workers_give_the_same_answers(self):
         with tempfile.TemporaryDirectory() as d:
-            llm_only.run(self.questions, self.fake([]), d, self.settings, workers=3)
+            run_closed(self.questions, self.fake([]), d, self.settings, workers=3)
             self.assertEqual(sorted(p["id"] for p in read_jsonl(os.path.join(d, "predictions.jsonl"))), [f"q{i}" for i in range(6)])
 
     def test_a_run_with_other_settings_in_the_same_folder_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
-            llm_only.run(self.questions[:1], self.fake([]), d, self.settings)
+            run_closed(self.questions[:1], self.fake([]), d, self.settings)
             with self.assertRaises(SystemExit):
-                llm_only.run(self.questions, self.fake([]), d, {**self.settings, "model": "other"})
+                run_closed(self.questions, self.fake([]), d, {**self.settings, "model": "other"})
 
 
 
@@ -473,6 +493,18 @@ class LlmTests(unittest.TestCase):
         r = model.chat_reply({"model": "m", "provider": "p", "choices": [{"message": {"content": "Answer: A"}, "finish_reason": "stop"}],
                             "usage": {"prompt_tokens": 7, "completion_tokens": 3}})
         self.assertEqual(r, {"text": "Answer: A", "finish_reason": "stop", "served_by": "m@p", "tokens_in": 7, "tokens_out": 3})
+        with_probs = model.chat_reply({"model": "m", "provider": "p", "usage": {"prompt_tokens": 7, "completion_tokens": 3},
+                                       "choices": [{"message": {"content": "Hi"}, "finish_reason": "stop",
+                                                    "logprobs": {"content": [{"token": "H", "logprob": -0.5}, {"token": "i", "logprob": -1.5}]}}]})
+        self.assertEqual((with_probs["logprob_sum"], with_probs["logprob_tokens"]), (-2.0, 2))
+        broken = model.chat_reply({"choices": [{"message": {"content": "Hi"}, "logprobs": {"content": [{"token": "H", "logprob": None}]}}]})
+        self.assertNotIn("logprob_sum", broken)                                   # a missing number: no perplexity rather than a wrong one
+        self.assertNotIn("logprobs", model.chat_request(model.MODELS["llama-3.1-8b-instruct"], "q"))
+        self.assertTrue(model.chat_request(model.MODELS["llama-3.1-8b-instruct"], "q", logprobs=True)["logprobs"])
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "k"}):
+            self.assertEqual(model.Client("llama-3.1-8b-instruct").cfg["route"], ["deepinfra/fp8"])
+            self.assertEqual(model.Client("llama-3.1-8b-instruct", route="coreweave/bf16").cfg["route"], ["coreweave/bf16"])
+            self.assertEqual(model.MODELS["llama-3.1-8b-instruct"]["route"], ["deepinfra/fp8"])               # the pinned host itself is never changed
         with self.assertRaises(model.Refused):
             model.chat_reply({"error": {"message": "Your input was flagged"}})
         with self.assertRaises(model.ApiError):
@@ -518,11 +550,11 @@ class LlmTests(unittest.TestCase):
                          {"order": ["openai"], "allow_fallbacks": False})
         reply = {"data": {"id": "x", "endpoints": [
             {"provider_name": "HostA", "tag": "hosta/bf16", "quantization": "bf16", "pricing": {"prompt": "0.0000001", "completion": "0.0000003"},
-             "context_length": 262144, "supported_parameters": ["temperature", "seed"]},
+             "context_length": 262144, "supported_parameters": ["temperature", "seed", "logprobs"]},
             {"provider_name": "HostB", "quantization": "fp8", "pricing": {"prompt": "0.00000008"}, "supported_parameters": ["temperature"]}]}}
         self.assertEqual(model.endpoint_rows(reply), [
-            {"provider": "HostA", "tag": "hosta/bf16", "quantization": "bf16", "usd_per_million_in": 0.1, "usd_per_million_out": 0.3, "context": 262144, "seed": True},
-            {"provider": "HostB", "tag": None, "quantization": "fp8", "usd_per_million_in": 0.08, "usd_per_million_out": None, "context": None, "seed": False}])
+            {"provider": "HostA", "tag": "hosta/bf16", "quantization": "bf16", "usd_per_million_in": 0.1, "usd_per_million_out": 0.3, "context": 262144, "seed": True, "logprobs": True},
+            {"provider": "HostB", "tag": None, "quantization": "fp8", "usd_per_million_in": 0.08, "usd_per_million_out": None, "context": None, "seed": False, "logprobs": False}])
         self.assertEqual(model.endpoint_rows({}), [])
 
     def test_the_search_lists_every_model_whose_id_or_name_matches_in_any_case(self):
@@ -553,6 +585,16 @@ class EvaluateTests(unittest.TestCase):
                  "q2": {"pred": None, "finish_reason": "length"}, "q3": {"pred": "B", "finish_reason": "stop"}}
         r = evaluate.report(qs, preds)
         self.assertEqual((r["truncated"], r["majority_letter_accuracy"], r["accuracy"]), (2, 0.75, 0.5))
+
+
+    def test_the_report_gives_the_passages_each_rag_answer_was_given_and_nothing_for_a_closed_book_run(self):
+        qs = [{"id": f"q{i}", "options": {"A": "", "B": ""}, "answer": "A"} for i in range(4)]
+        preds = {"q0": {"pred": "A", "context_ids": ["a", "b", "c"]}, "q1": {"pred": "A", "context_ids": []}, "q2": {"pred": "B", "context_ids": ["a"]},
+                 "q3": {"pred": "A", "context_ids": ["a", "b"]}}
+        r = evaluate.report(qs, preds)
+        self.assertEqual((r["passages_per_question"], r["questions_without_passages"]), (1.5, 1))
+        closed = evaluate.report(qs, {"q0": {"pred": "A"}})
+        self.assertEqual((closed["passages_per_question"], closed["questions_without_passages"]), (None, None))
 
 
 class IndexTests(unittest.TestCase):
@@ -622,8 +664,8 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(retriever.parse_method("medcpt"), (["medcpt"], None))
         self.assertEqual(retriever.parse_method("medcpt.rat"), (["medcpt"], "rat"))
         self.assertEqual(retriever.parse_method("medcpt.bal"), (["medcpt"], "bal"))
-        self.assertEqual(retriever.parse_method("medcpt.rag2"), (["medcpt"], "rag2"))
-        for bad in ("bm25", "bge", "bge.rat", "bm25.rat", "bm25.bal", "bge.bal", "medcpt+bge.rank", "medcpt.rank", "medcpt.ce", "medcpt.", ".rat", "medcpt.rat.bal", "", "rat", "bal", "rag2"):
+        self.assertEqual(retriever.parse_method("medcpt.baseline"), (["medcpt"], "baseline"))
+        for bad in ("bm25", "bge", "bge.rat", "bm25.rat", "bm25.bal", "bge.bal", "medcpt+bge.rank", "medcpt.rank", "medcpt.ce", "medcpt.", ".rat", "medcpt.rat.bal", "", "rat", "bal", "rag2", "medcpt.rag2"):                       # the old name of the baseline method is no method any more
             with self.assertRaises(SystemExit, msg=bad):
                 retriever.parse_method(bad)
 
@@ -663,7 +705,7 @@ class RetrievalTests(unittest.TestCase):
     def test_the_files_a_search_depends_on_are_those_of_the_medcpt_index(self):
         report = {"medcpt": {"files": {"embeddings.npy": {"sha256": "b"}, "ids.txt": {"sha256": "c"}}}}
         self.assertEqual(retriever.search_files(report, "medcpt"), {"embeddings.npy": "b", "ids.txt": "c"})
-        self.assertEqual(retriever.search_files(report, "medcpt.rag2"), {"embeddings.npy": "b", "ids.txt": "c"})
+        self.assertEqual(retriever.search_files(report, "medcpt.baseline"), {"embeddings.npy": "b", "ids.txt": "c"})
         with self.assertRaises(KeyError):
             retriever.search_files({}, "medcpt")
         with self.assertRaises(SystemExit):
@@ -678,14 +720,23 @@ class RetrievalTests(unittest.TestCase):
             meta = {"question_file_sha256": "q", "index_files": {"embeddings.npy": "b"}}
             reasoning = {**meta, "rationales": {"file": rationales, "sha256": utils.file_sha256(rationales)}}
             self.assertIsNone(retriever.search_problem("medcpt", meta, report, "q"))
-            self.assertIsNone(retriever.search_problem("medcpt.rag2", reasoning, report, "q"))
+            self.assertIsNone(retriever.search_problem("medcpt.baseline", reasoning, report, "q"))
             self.assertIn("other questions", retriever.search_problem("medcpt", meta, report, "other"))
             self.assertIn("another index", retriever.search_problem("medcpt", {**meta, "index_files": {"embeddings.npy": "x"}}, report, "q"))
             self.assertIn("not built", retriever.search_problem("medcpt", meta, {}, "q"))
             self.assertIn("other rationales", retriever.search_problem("medcpt.rat", {**meta, "rationales": {"file": rationales, "sha256": "0"}}, report, "q"))
-            self.assertIn("other rationales", retriever.search_problem("medcpt.rag2", meta, report, "q"))                      # no record of them
+            self.assertIn("other rationales", retriever.search_problem("medcpt.baseline", meta, report, "q"))                      # no record of them
             os.remove(rationales)
-            self.assertIn("other rationales", retriever.search_problem("medcpt.rat", reasoning, report, "q"))                  # the run is gone
+            self.assertIn("other rationales", retriever.search_problem("medcpt.rat", reasoning, report, "q", d))                  # the run is gone
+            moved = os.path.join(d, "results", "no_retrieval", "medqa", "validation", "m", "predictions.jsonl")
+            os.makedirs(os.path.dirname(moved))
+            with open(moved, "w", encoding="utf-8", newline="\n") as f:
+                f.write("{}\n")                                                        # the same content in a renamed folder
+            self.assertIsNone(retriever.search_problem("medcpt.rat", reasoning, report, "q", os.path.join(d, "results")))
+            self.assertIsNone(retriever.search_problem("medcpt.baseline", reasoning, report, "q", os.path.join(d, "results")))
+            with open(moved, "w", encoding="utf-8", newline="\n") as f:
+                f.write("{ }\n")                                                       # changed content: not the same run
+            self.assertIn("other rationales", retriever.search_problem("medcpt.rat", reasoning, report, "q", os.path.join(d, "results")))
 
 
 class SearchTests(unittest.TestCase):
@@ -715,16 +766,147 @@ class SearchTests(unittest.TestCase):
                 self.assertEqual(scores[1].tolist(), [0.0, 0.0])
 
 
+class OpenPaidClientTests(unittest.TestCase):
+    def test_no_client_without_allow_paid_and_the_options_reach_the_client(self):
+        log = mock.Mock()
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "k"}):
+            with self.assertRaises(SystemExit) as caught:
+                model.open_paid_client("llama-3.1-8b-instruct", False, "no-such-file", log)
+            self.assertIn("--allow-paid", str(caught.exception))
+            client = model.open_paid_client("llama-3.1-8b-instruct", True, "no-such-file", log, logprobs=True, route="coreweave/bf16")
+        self.assertEqual(client.cfg["route"], ["coreweave/bf16"])
+        log.warning.assert_not_called()
+
+    def test_lines_of_the_env_file_that_are_not_name_value_are_reported_not_hidden(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, ".env")
+            write_text(path, "OPENROUTER_API_KEY=k\nnot a setting\n")
+            log = mock.Mock()
+            with mock.patch.dict(os.environ, {}, clear=True):
+                model.open_paid_client("llama-3.1-8b-instruct", True, path, log)
+        self.assertIn("2", log.warning.call_args[0][0])
+
+
 class BaselinePromptTests(unittest.TestCase):
     def test_the_papers_prompt_is_kept_word_for_word_with_the_numbered_passages_in_front_of_the_question(self):
         q = {"question": "Which drug?", "options": {"A": "Aspirin", "B": "Insulin"}}
-        prompt = baseline_rag.baseline_prompt(q, ["First {passage} text.", "Second text."])
-        start, end = llm_only.PAPER_PROMPT.split("Here is the question:")
+        prompt = runner.passages_prompt(q, ["First {passage} text.", "Second text."])
+        start, end = runner.PAPER_PROMPT.split("Here is the question:")
         self.assertTrue(prompt.startswith(start))
         self.assertIn("[1] First {passage} text.\n[2] Second text.\n\nHere is the question: Which drug?\nA. Aspirin\nB. Insulin", prompt)
-        self.assertTrue(prompt.endswith(llm_only.ANSWER_FORMAT))
+        self.assertTrue(prompt.endswith(runner.ANSWER_FORMAT))
         self.assertEqual(prompt.count("Here is the question:"), 1)
-        self.assertNotEqual(baseline_rag.prompt_sha256(), llm_only.prompt_sha256())
+        self.assertNotEqual(runner.passages_sha256(), runner.no_retrieval_sha256())
+
+
+class FilterLabelTests(unittest.TestCase):
+    def test_perplexity_is_exp_of_minus_the_mean_log_probability_and_none_without_log_probabilities(self):
+        self.assertAlmostEqual(flt.perplexity({"logprob_sum": -6.0, "logprob_tokens": 3}), math.exp(2.0))
+        self.assertIsNone(flt.perplexity({}))
+        self.assertIsNone(flt.perplexity({"logprob_sum": -1.0, "logprob_tokens": 0}))
+
+    def test_tau_selects_the_top_quarter_of_the_differences(self):
+        values = [5.0, -1.0, 3.0, 0.0, 9.0, 2.0, 7.0, 1.0]
+        tau = flt.threshold(values)
+        self.assertEqual((tau, sorted(v for v in values if v >= tau)), (7.0, [7.0, 9.0]))
+        ten = [float(i) for i in range(10)]
+        self.assertEqual(flt.threshold(ten), 7.0)                         # a quarter of 10 is 2.5: three are selected (never fewer than a quarter)
+        self.assertEqual(flt.threshold([4.0]), 4.0)                      # at least one is selected
+        self.assertEqual(flt.threshold([1.0, 1.0, 1.0, 1.0]), 1.0)       # a tie selects all of them
+        self.assertIsNone(flt.threshold([]))
+
+    def test_the_decision_tree_of_the_papers_figure_2_in_all_eight_cases(self):
+        label = flt.label_pair
+        self.assertEqual([label(True, True, 5.0, 3.0), label(True, True, 1.0, 3.0), label(True, False, 5.0, 3.0), label(True, False, 1.0, 3.0)],
+                         ["helpful", "discard", "not_helpful", "not_helpful"])
+        self.assertEqual([label(False, True, 5.0, 3.0), label(False, True, 1.0, 3.0), label(False, False, 5.0, 3.0), label(False, False, 1.0, 3.0)],
+                         ["helpful", "helpful", "not_helpful", "discard"])
+        self.assertEqual(label(True, True, 5.0, None), "discard")                  # no threshold: the perplexity test is never passed
+        self.assertEqual(label(False, False, None, 3.0), "discard")
+        self.assertEqual(label(True, True, 3.0, 3.0), "helpful")                   # "at least tau"
+
+    def test_labels_come_from_the_two_answers_and_the_perplexity_difference_of_each_pair(self):
+        questions = [{"id": "q0", "answer": "A"}, {"id": "q1", "answer": "B"}]
+        closed = {"q0": {"pred": "A", "logprob_sum": -10.0, "logprob_tokens": 10}, "q1": {"pred": "A", "logprob_sum": -20.0, "logprob_tokens": 10}}
+
+        def pair(q, rank, pred, mean):
+            return {"question_id": q, "chunk_id": f"c-{q}-{rank}", "rank": rank, "pred": pred, "logprob_sum": -mean * 10, "logprob_tokens": 10}
+        pairs = {"q0#1": pair("q0", 1, "A", 0.5), "q0#2": pair("q0", 2, "B", 0.5), "q1#1": pair("q1", 1, "B", 1.0), "q1#2": pair("q1", 2, "A", 1.0),
+                 "q9#1": pair("q9", 1, "A", 1.0)}                                  # a pair whose question has no closed-book answer is left out
+        rows, report = flt.make_labels(questions, closed, pairs, share=0.25)
+        by_id = {r["id"]: r for r in rows}
+        self.assertEqual(sorted(by_id), ["q0#1", "q0#2", "q1#1", "q1#2"])
+        self.assertAlmostEqual(by_id["q0#1"]["delta_ppl"], math.exp(1.0) - math.exp(0.5), places=5)       # confidence rose a little: below tau
+        self.assertEqual({k: v["label"] for k, v in by_id.items()},
+                         {"q0#1": "discard", "q0#2": "not_helpful", "q1#1": "helpful", "q1#2": "not_helpful"})
+        self.assertEqual(report["tau"], by_id["q1#1"]["delta_ppl"])                # the top quarter of 4 differences: the two largest tie
+        self.assertEqual((report["pairs"], report["labels"], report["pairs_with_perplexity"]), (4, {"helpful": 1, "not_helpful": 2, "discard": 1}, 4))
+        self.assertEqual((report["closed_book_accuracy"], report["with_passage_accuracy"]), (0.5, 0.5))
+        without = {k: {x: y for x, y in v.items() if not x.startswith("logprob")} for k, v in pairs.items()}
+        rows, report = flt.make_labels(questions, closed, without)
+        self.assertEqual((report["tau"], report["pairs_with_perplexity"], {r["id"]: r["label"] for r in rows}["q0#1"]), (None, 0, "discard"))
+
+    def test_one_pseudo_question_per_passage_with_the_question_and_the_passage_named(self):
+        qs = [{"id": "q0", "question": "Q", "options": {"A": "x"}, "answer": "A"}]
+        pairs = flt.pair_questions(qs, {"q0": ["c1", "c2", "c3"]}, 2)
+        self.assertEqual([(p["id"], p["question_id"], p["chunk_id"], p["rank"]) for p in pairs], [("q0#1", "q0", "c1", 1), ("q0#2", "q0", "c2", 2)])
+        self.assertEqual(pairs[0]["options"], {"A": "x"})
+
+
+class RagFilterTests(unittest.TestCase):
+    def test_the_filter_input_is_the_authors_text_with_the_question_and_its_options(self):
+        q = {"question": "Which drug?", "options": {"A": "Aspirin", "B": "Insulin"}}
+        self.assertEqual(flt.filter_input(q, "Aspirin lowers fever."),
+                         "Given the following evidence, determine whether it helps answer the provided question.\n\n"
+                         "Evidence: Aspirin lowers fever.\n\nQuestion: Which drug?\nA. Aspirin\nB. Insulin")
+
+    def test_about_a_tenth_of_the_questions_are_held_out_by_their_id_alone(self):
+        ids = [f"medqa-train-{i:05d}" for i in range(2000)]
+        held = [i for i in ids if flt.held_out(i)]
+        self.assertTrue(150 < len(held) < 250)
+        self.assertEqual(held, [i for i in ids if flt.held_out(i)])                 # the same ones every time
+        self.assertTrue(all(not flt.held_out(i, 0.0) for i in ids[:50]) and all(flt.held_out(i, 1.0) for i in ids[:50]))
+
+    def test_discarded_pairs_are_not_trained_on_and_a_question_is_either_trained_on_or_held_out_never_both(self):
+        ids = [f"medqa-train-{i:05d}" for i in range(300)]
+        questions = [{"id": i, "question": "Q", "options": {"A": "x"}, "answer": "A"} for i in ids]
+        labels = [{"question_id": i, "chunk_id": f"c{r}", "label": ["helpful", "not_helpful", "discard"][r % 3]} for i in ids for r in range(3)]
+        texts = {f"c{r}": f"passage {r}" for r in range(3)}
+        train, held = flt.training_examples(labels, questions, texts)
+        self.assertEqual(len(train) + len(held), 600)                                      # 2 of 3 labels per question, discard left out
+        self.assertEqual({t for _, t, _ in train + held}, {0, 1})
+        self.assertFalse({i for _, _, i in train} & {i for _, _, i in held})
+        self.assertTrue(all(flt.held_out(i) for _, _, i in held) and not any(flt.held_out(i) for _, _, i in train))
+        self.assertTrue(all("passage 2" not in text for text, _, _ in train + held))
+
+    def test_quality_measures_accuracy_recall_and_auc_from_the_definitions(self):
+        q = flt.quality([0.9, 0.5, 0.3, 0.2, 0.6], [1, 1, 0, 0, 0])
+        self.assertEqual((q["accuracy"], q["recall"], q["predicted_helpful"]), (0.6, 0.5833, 2))
+        self.assertEqual((q["recall_helpful"], q["recall_not_helpful"]), (0.5, 0.6667))                                   # 1 of 2 helpful kept, 2 of 3 others dropped      # 0.5 is not above the threshold
+        self.assertAlmostEqual(q["auc"], 5 / 6, places=3)                                # 6 positive-negative pairs, 5 ranked right
+        self.assertEqual(flt.quality([0.5, 0.5], [1, 0])["auc"], 0.5)               # a tie counts half
+        self.assertIsNone(flt.quality([0.9, 0.8], [1, 1])["auc"])                   # one class only
+        self.assertEqual(flt.quality([], [])["accuracy"], None)
+
+    def test_the_cut_off_is_the_value_with_the_best_recall_and_a_constant_filter_has_none(self):
+        # helpful pairs score 0.6, 0.7, 0.8; not helpful 0.2, 0.3, 0.65: a cut-off of 0.5 gets 5 of 6 right, a cut-off of 0.65 gets 5 of 6 too, 0.3 gets 5/6
+        probabilities, targets = [0.6, 0.7, 0.8, 0.2, 0.3, 0.65], [1, 1, 1, 0, 0, 0]
+        cut, score = flt.choose_threshold(probabilities, targets)
+        self.assertEqual(flt.quality(probabilities, targets, cut)["recall"], score)
+        self.assertEqual(score, max(flt.quality(probabilities, targets, c)["recall"] for c in probabilities))
+        self.assertEqual(cut, 0.3)                                                            # the lowest cut-off among the best (a tie goes to the lower)
+        # a filter that gives every pair the same score has a recall of 0.5 at the fixed cut-off 0.5 whatever the labels are
+        self.assertEqual(flt.quality([0.6] * 4, [1, 1, 0, 0], 0.5)["recall"], 0.5)
+        # but with a ranking that is right and every score below 0.5, the chosen cut-off finds it
+        low = [0.30, 0.35, 0.10, 0.12]
+        self.assertEqual(flt.quality(low, [1, 1, 0, 0], 0.5)["recall"], 0.5)
+        self.assertEqual(flt.choose_threshold(low, [1, 1, 0, 0]), (0.12, 1.0))
+        self.assertEqual(flt.choose_threshold([0.1, 0.2], [1, 1]), (None, None))                # one kind only: no cut-off to choose
+
+    def test_the_probability_is_the_softmax_of_the_two_label_logits(self):
+        self.assertAlmostEqual(flt.helpful_probability(2.0, 2.0), 0.5)
+        self.assertAlmostEqual(flt.helpful_probability(math.log(3), 0.0), 0.75)
+        self.assertEqual(flt.helpful_probability(1000.0, 0.0), 1.0)                  # no overflow
 
 
 class MainTests(unittest.TestCase):
@@ -734,6 +916,7 @@ class MainTests(unittest.TestCase):
             self.assertEqual(main.main(["no-such-command"]), 2)
 
     def test_every_stage_has_its_command_and_the_help_lists_each(self):
-        commands = {"prepare-medqa", "build-corpus", "build-index", "check-leakage", "audit-corpus", "retrieve", "baseline-rag", "models", "status", "llm-only", "evaluate", "compare"}
+        commands = {"prepare-medqa", "build-corpus", "build-index", "check-leakage", "audit-corpus", "retrieve", "no_retrieval", "standard", "baseline",
+                    "filter-labels", "filter-train", "filter-apply", "evaluate", "compare", "models"}
         self.assertEqual(set(main.COMMANDS), commands)
         self.assertTrue(all(re.search(rf"^\s*{c}\s", main.__doc__, re.M) for c in commands))      # 3.13 strips the docstring indentation

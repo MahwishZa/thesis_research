@@ -27,7 +27,7 @@ import time
 import urllib.error
 import urllib.request
 
-from src.utils import get_logger
+from src.utils import get_logger, load_env
 
 CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 MODELS_URL = "https://openrouter.ai/api/v1/models"
@@ -60,10 +60,13 @@ def api_key():
     return key
 
 
-def chat_request(cfg, text):
-    """The request body: one user message (the paper's prompt has no system message), greedy decoding."""
+def chat_request(cfg, text, logprobs=False):
+    """The request body: one user message (the paper's prompt has no system message), greedy decoding. With `logprobs` the host is also
+    asked for the log-probability of every generated token (the labels of the RAG² filter need the perplexity of the reasoning)."""
     body = {"model": cfg["id"], "messages": [{"role": "user", "content": text}], "max_tokens": cfg["max_tokens"],
             "temperature": cfg["temperature"], "seed": cfg["seed"]}
+    if logprobs:
+        body["logprobs"] = True
     if cfg.get("route"):
         body["provider"] = {"order": cfg["route"], "allow_fallbacks": False}       # only the pinned host may answer
     return body
@@ -77,9 +80,13 @@ def chat_reply(r):
     choice = (r.get("choices") or [{}])[0]
     msg = choice.get("message") or {}
     usage = r.get("usage") or {}
-    return {"text": msg.get("content") or "", "finish_reason": "refusal" if msg.get("refusal") else choice.get("finish_reason"),
-            "served_by": f"{r.get('model')}@{r.get('provider')}", "tokens_in": usage.get("prompt_tokens"),
-            "tokens_out": usage.get("completion_tokens")}
+    reply = {"text": msg.get("content") or "", "finish_reason": "refusal" if msg.get("refusal") else choice.get("finish_reason"),
+             "served_by": f"{r.get('model')}@{r.get('provider')}", "tokens_in": usage.get("prompt_tokens"),
+             "tokens_out": usage.get("completion_tokens")}
+    logprobs = [t.get("logprob") for t in ((choice.get("logprobs") or {}).get("content") or [])]
+    if logprobs and all(isinstance(x, (int, float)) for x in logprobs):
+        reply["logprob_sum"], reply["logprob_tokens"] = round(sum(logprobs), 6), len(logprobs)      # the perplexity is exp(-sum / tokens)
+    return reply
 
 
 def post_json(url, head, body, retries=6, timeout=180, log=None):
@@ -109,12 +116,25 @@ def post_json(url, head, body, retries=6, timeout=180, log=None):
 
 
 class Client:
-    def __init__(self, name, log=None):
-        self.cfg, self.key, self.log = MODELS[name], api_key(), log
+    def __init__(self, name, log=None, logprobs=False, route=None):
+        """`route` replaces the model's pinned host (used only to label the RAG² filter on a host that returns log-probabilities)."""
+        self.cfg = {**MODELS[name], "route": [route]} if route else MODELS[name]
+        self.key, self.log, self.logprobs = api_key(), log, logprobs
 
     def ask(self, text):
         head = {"Content-Type": "application/json", "Authorization": f"Bearer {self.key}"}
-        return chat_reply(post_json(CHAT_URL, head, chat_request(self.cfg, text), log=self.log))
+        return chat_reply(post_json(CHAT_URL, head, chat_request(self.cfg, text, self.logprobs), log=self.log))
+
+
+def open_paid_client(model, allow_paid, env_file, log, **client_options):
+    """The client of a paid run, made the same way by every command that spends credit: it refuses unless --allow-paid was given, reads the
+    key from the .env file (a warning names the lines that are not NAME=value, never their text) and returns Client(model, log, ...)."""
+    if not allow_paid:
+        raise SystemExit(f"{model} costs credit. Nothing was sent. Add --allow-paid only if you mean to pay.")
+    unusable = load_env(env_file)
+    if unusable:
+        log.warning(f"{env_file}: lines {unusable} are not NAME=value and were skipped")
+    return Client(model, log, **client_options)
 
 
 def per_million(model, kind):
@@ -142,10 +162,10 @@ def search_rows(listing, text):
 
 def endpoint_rows(reply):
     """One row per host of a model from OpenRouter's endpoint listing: host, its exact endpoint tag (what a route pins), precision,
-    price per million tokens, context, and whether the host takes a seed."""
+    price per million tokens, context, and whether the host takes a seed and returns log-probabilities."""
     return [{"provider": e.get("provider_name"), "tag": e.get("tag"), "quantization": e.get("quantization"), "usd_per_million_in": per_million(e, "prompt"),
              "usd_per_million_out": per_million(e, "completion"), "context": e.get("context_length"),
-             "seed": "seed" in (e.get("supported_parameters") or [])}
+             "seed": "seed" in (e.get("supported_parameters") or []), "logprobs": "logprobs" in (e.get("supported_parameters") or [])}
             for e in ((reply.get("data") or {}).get("endpoints") or [])]
 
 
@@ -173,5 +193,6 @@ def models_main(argv=None):
                 for e in endpoint_rows(json.loads(r.read().decode("utf-8"))):
                     log.info(f"    host {str(e['provider']):18s} tag {str(e['tag']):22s} precision {str(e['quantization']):8s} "
                              f"$ in {e['usd_per_million_in']}, "
-                             f"out {e['usd_per_million_out']}; context {e['context']}; seed {'yes' if e['seed'] else 'no'}")
+                             f"out {e['usd_per_million_out']}; context {e['context']}; seed {'yes' if e['seed'] else 'no'}; "
+                             f"log-probabilities {'yes' if e['logprobs'] else 'no'}")
     return 0

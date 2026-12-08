@@ -90,24 +90,6 @@ def repair_jsonl(path):
     return len(data) - keep
 
 
-def resume_checkpoint(path, key, ids):
-    """The records already saved in the checkpoint file `path` for the first questions `ids`, so an interrupted job goes on where it stopped.
-    The file is JSONL: its first line is {"key": key} (what the job is: its inputs and settings), then one record {"id": ..., ...} per
-    question in order. A checkpoint of another job (other key), or whose questions are not the first ones, is started again; a half-written
-    last line is cut. Creates the file with its first line when there is nothing to resume. Returns the saved records."""
-    repair_jsonl(path)
-    if os.path.isfile(path):
-        lines = read_jsonl(path)
-        if lines and lines[0].get("key") == key:
-            rows = lines[1:]
-            if [r["id"] for r in rows] == ids[:len(rows)]:
-                return rows
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(json.dumps({"key": key}) + "\n")
-    return []
-
-
 def file_digest(path, algorithm="sha256"):
     """The hex digest of the bytes of a file as they are (for downloaded files; NCBI publishes MD5 values)."""
     digest = hashlib.new(algorithm)

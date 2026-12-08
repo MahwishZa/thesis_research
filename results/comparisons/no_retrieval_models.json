@@ -3,8 +3,8 @@
   "answer_rule": "standard",
   "pairs": [
     {
-      "a": "results/llm_only/medqa/validation/mistral-small-3.2-24b-instruct",
-      "b": "results/llm_only/medqa/validation/llama-3.1-8b-instruct",
+      "a": "results/no_retrieval/medqa/validation/mistral-small-3.2-24b-instruct",
+      "b": "results/no_retrieval/medqa/validation/llama-3.1-8b-instruct",
       "dataset": "medqa",
       "split": "validation",
       "questions": 1272,
@@ -18,8 +18,8 @@
       "p_holm": 0.0
     },
     {
-      "a": "results/llm_only/medqa/validation/gpt-4o-mini-2024-07-18",
-      "b": "results/llm_only/medqa/validation/llama-3.1-8b-instruct",
+      "a": "results/no_retrieval/medqa/validation/gpt-4o-mini-2024-07-18",
+      "b": "results/no_retrieval/medqa/validation/llama-3.1-8b-instruct",
       "dataset": "medqa",
       "split": "validation",
       "questions": 1272,
@@ -33,8 +33,8 @@
       "p_holm": 0.0
     },
     {
-      "a": "results/llm_only/medqa/validation/mistral-small-3.2-24b-instruct",
-      "b": "results/llm_only/medqa/validation/gpt-4o-mini-2024-07-18",
+      "a": "results/no_retrieval/medqa/validation/mistral-small-3.2-24b-instruct",
+      "b": "results/no_retrieval/medqa/validation/gpt-4o-mini-2024-07-18",
       "dataset": "medqa",
       "split": "validation",
       "questions": 1272,

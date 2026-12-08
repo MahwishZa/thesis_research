@@ -9,14 +9,15 @@ letters chosen against the true letters (a model that prefers one letter shows h
 frequent letter (the level to beat), tokens and time.
 
 Commands: python -m src.main evaluate <run folder> ...      (writes report.json next to predictions.jsonl)
-          python -m src.main compare --pair <run A> <run B> [--pair ...] --out results/comparisons/<name>.json"""
+          python -m src.main compare --pair <run A> <run B> [--pair ...] --out results/comparisons/<name>.json
+"""
 import argparse
 import os
 from collections import Counter
 
+from src import runner
 from src.data.preprocessing import load_questions, question_file
 from src.evaluation.metrics import holm, mcnemar_exact, wilson
-from src.pipelines import llm_only
 from src.utils import get_logger, read_json, read_jsonl, text_sha256, write_json
 
 
@@ -32,9 +33,9 @@ def load_run(folder):
 
 
 def resolve_rule(rule):
-    """The answer rule to read with: "study" is the one rule of the whole study (llm_only.STUDY_RULE), another name is a rule of
-    llm_only.ANSWER_RULES, "recorded" the letters each run saved when it was made."""
-    return llm_only.STUDY_RULE if rule == "study" else rule
+    """The answer rule to read with: "study" is the one rule of the whole study (runner.STUDY_RULE), another name is a rule of
+    runner.ANSWER_RULES, "recorded" the letters each run saved when it was made."""
+    return runner.STUDY_RULE if rule == "study" else rule
 
 
 def reread(predictions, questions, rule):
@@ -47,7 +48,7 @@ def reread(predictions, questions, rule):
     out = {}
     for i, p in predictions.items():
         reread_it = i in options and "raw_output" in p          # a record without its saved reply keeps the letter it has
-        pred = llm_only.ANSWER_RULES[rule](p["raw_output"] or "", options[i]) if reread_it else p.get("pred")
+        pred = runner.ANSWER_RULES[rule](p["raw_output"] or "", options[i]) if reread_it else p.get("pred")
         out[i] = {**p, "pred": pred, "valid": pred is not None}
     return out
 
@@ -63,6 +64,7 @@ def report(questions, predictions):
     n, k = len(questions), sum(right.values())
     answered = [predictions[q["id"]] for q in questions if q["id"] in predictions]
     refused = sum(1 for p in answered if str(p.get("finish_reason") or "").startswith(("refused", "refusal")))
+    contexts = [p["context_ids"] for p in answered if "context_ids" in p]            # RAG runs: the passages each answer was given
     tokens_in = [p["tokens_in"] for p in answered if p.get("tokens_in") is not None]
     tokens_out = [p["tokens_out"] for p in answered if p.get("tokens_out") is not None]
     return {"questions": n, "answered": len(answered), "correct": k, "accuracy": round(k / n, 4) if n else None,
@@ -74,6 +76,8 @@ def report(questions, predictions):
             "letters_chosen": dict(sorted(Counter(p["pred"] for p in answered if p.get("pred")).items())),
             "letters_true": dict(sorted(Counter(q["answer"] for q in questions).items())),
             "majority_letter_accuracy": round(max(Counter(q["answer"] for q in questions).values()) / n, 4) if n else None,
+            "passages_per_question": round(sum(len(c) for c in contexts) / len(contexts), 3) if contexts else None,
+            "questions_without_passages": sum(1 for c in contexts if not c) if contexts else None,
             "tokens_in": sum(tokens_in), "tokens_out": sum(tokens_out),
             "mean_seconds": round(sum(p.get("seconds") or 0 for p in answered) / len(answered), 2) if answered else None}
 
@@ -102,10 +106,10 @@ def evaluate_folder(folder, data="data", allow_incomplete=False, answer_rule="st
 def evaluate_main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m src.main evaluate", description="Accuracy with its 95% interval and the checks of "
                                  "each run; writes report.json into the run folder.")
-    ap.add_argument("runs", nargs="+", help="run folders, e.g. results/baseline_rag/medqa/validation/llama-3.1-8b-instruct__medcpt-k5")
+    ap.add_argument("runs", nargs="+", help="run folders, e.g. results/standard/medqa/validation/llama-3.1-8b-instruct__medcpt-k1")
     ap.add_argument("--data", default="data")
     ap.add_argument("--allow-incomplete", action="store_true", help="also report a run that is not finished (a format check)")
-    ap.add_argument("--answer-rule", default="study", choices=["study", "recorded", *sorted(llm_only.ANSWER_RULES)],
+    ap.add_argument("--answer-rule", default="study", choices=["study", "recorded", *sorted(runner.ANSWER_RULES)],
                     help="study (default): the study's one rule, applied to every run (written to report.json); recorded: the letters the "
                          "run saved; another name: read every saved reply with that rule (shown only, nothing is written)")
     a = ap.parse_args(argv)
@@ -119,7 +123,8 @@ def evaluate_main(argv=None):
                  f"readable {r['readable_answers']}/{r['answered']}; "
                  f"refusals {r['refusals']}, cut off {r['truncated']}; always the most frequent letter {100 * r['majority_letter_accuracy']:.1f}%; "
                  f"letters {r['letters_chosen']} (true {r['letters_true']}); "
-                 f"tokens {r['tokens_in']} in, {r['tokens_out']} out")
+                 + (f"passages per question {r['passages_per_question']}, without any {r['questions_without_passages']}; " if r["passages_per_question"] is not None else "")
+                 + f"tokens {r['tokens_in']} in, {r['tokens_out']} out")
     return 0
 
 
@@ -161,10 +166,10 @@ def compare_main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m src.main compare", description="Paired comparisons of runs on the same questions "
                                  "(McNemar's exact test, Holm over all pairs given together).")
     ap.add_argument("--pair", nargs=2, action="append", required=True, metavar=("RUN_A", "RUN_B"))
-    ap.add_argument("--out", required=True, help="the JSON file to write, e.g. results/comparisons/llm_only_vs_rag_medqa.json")
+    ap.add_argument("--out", required=True, help="the JSON file to write, e.g. results/comparisons/no_retrieval_vs_rag.json")
     ap.add_argument("--data", default="data")
     ap.add_argument("--allow-incomplete", action="store_true", help="also compare stopped runs, on the questions both answered (a check of the pipeline)")
-    ap.add_argument("--answer-rule", default="study", choices=["study", "recorded", *sorted(llm_only.ANSWER_RULES)],
+    ap.add_argument("--answer-rule", default="study", choices=["study", "recorded", *sorted(runner.ANSWER_RULES)],
                     help="study (default): the study's one rule for both runs; recorded: the letters the runs saved; another name: that rule")
     a = ap.parse_args(argv)
     log = get_logger("compare")
