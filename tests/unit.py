@@ -9,6 +9,7 @@ import math
 import os
 import re
 import struct
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -392,7 +393,7 @@ class PromptAndAnswerTests(unittest.TestCase):
         self.assertEqual(runner.STUDY_RULE, "standard")                                              # the study's one rule
 
 
-class EngineTests(unittest.TestCase):
+class RunnerTests(unittest.TestCase):
     def test_the_fingerprint_does_not_depend_on_the_order_of_the_settings(self):
         self.assertEqual(runner.config_sha256({"a": 1, "b": {"x": 1, "y": 2}}), runner.config_sha256({"b": {"y": 2, "x": 1}, "a": 1}))
         self.assertNotEqual(runner.config_sha256({"a": 1}), runner.config_sha256({"a": 2}))
@@ -514,8 +515,10 @@ class LlmTests(unittest.TestCase):
         busy = urllib.error.HTTPError("u", 429, "busy", {"Retry-After": "0"}, io.BytesIO(b"busy"))
         good = mock.MagicMock()
         good.__enter__.return_value.read.return_value = b'{"ok": 1}'
+        log = mock.MagicMock()
         with mock.patch("urllib.request.urlopen", side_effect=[busy, good]), mock.patch("time.sleep"):
-            self.assertEqual(model.post_json("https://example.invalid/x", {}, {}), {"ok": 1})
+            self.assertEqual(model.post_json("https://example.invalid/x", {}, {}, log=log), {"ok": 1})
+        self.assertIn("HTTP 429", log.warning.call_args[0][0])                            # the retry message says why the call failed
         html = mock.MagicMock()
         html.__enter__.return_value.read.return_value = b"<html>gateway</html>"
         cut = mock.MagicMock()
@@ -529,6 +532,27 @@ class LlmTests(unittest.TestCase):
         flagged = urllib.error.HTTPError("u", 403, "no", {}, io.BytesIO(b"input was flagged by moderation"))
         with mock.patch("urllib.request.urlopen", side_effect=[flagged]), self.assertRaises(model.Refused):
             model.post_json("https://example.invalid/x", {}, {})
+
+    def test_a_rate_limit_is_waited_out_much_longer_than_other_busy_errors(self):
+        def limited():
+            return urllib.error.HTTPError("u", 429, "limited", {}, io.BytesIO(b"rate limited"))
+
+        def failing():
+            return urllib.error.HTTPError("u", 503, "down", {}, io.BytesIO(b"down"))
+        good = mock.MagicMock()
+        good.__enter__.return_value.read.return_value = b'{"ok": 1}'
+        with mock.patch("urllib.request.urlopen", side_effect=[limited() for _ in range(15)] + [good]), mock.patch("time.sleep") as slept:
+            self.assertEqual(model.post_json("https://example.invalid/x", {}, {}), {"ok": 1})        # 15 limits in a row, then it works
+            self.assertEqual(slept.call_count, 15)
+            self.assertLessEqual(max(c.args[0] for c in slept.call_args_list), 120)
+        with mock.patch("urllib.request.urlopen", side_effect=[limited() for _ in range(model.RATE_LIMIT_RETRIES + 1)]), mock.patch("time.sleep"):
+            with self.assertRaises(model.ApiError) as caught:                                          # a limit that never clears stops in the end
+                model.post_json("https://example.invalid/x", {}, {})
+            self.assertIn("HTTP 429", str(caught.exception))
+        with mock.patch("urllib.request.urlopen", side_effect=[failing() for _ in range(7)]), mock.patch("time.sleep") as slept:
+            with self.assertRaises(model.ApiError):                                                    # any other busy error still stops after 6 retries
+                model.post_json("https://example.invalid/x", {}, {})
+            self.assertEqual(slept.call_count, 6)
 
     def test_the_model_listing_gives_the_price_per_million_tokens(self):
         rows = model.model_rows({"data": [{"id": "meta-llama/llama-3.1-8b-instruct", "pricing": {"prompt": "0.00000005",
@@ -753,11 +777,15 @@ class SearchTests(unittest.TestCase):
                 with self.subTest(block=block):
                     found, scores = retriever.dense_search(path, numpy.array(queries, numpy.float32), 3, block=block)
                     for q, query in enumerate(queries):
-                        expected = sorted(((sum(a * b for a, b in zip(query, r)), -i) for i, r in enumerate(rows)), reverse=True)[:3]
+                        expected = sorted(((sum(a * b for a, b in zip(query, r, strict=True)), -i) for i, r in enumerate(rows)), reverse=True)[:3]
                         self.assertEqual(found[q].tolist(), [-i for _, i in expected])
                         self.assertEqual(scores[q].tolist(), [s for s, _ in expected])
             found, _ = retriever.dense_search(path, numpy.array(queries, numpy.float32), 20, block=3)
             self.assertEqual(found.shape, (3, 7))                                   # fewer chunks than k: all of them
+            whole = retriever.dense_search(path, numpy.array(queries, numpy.float32), 3, block=3)
+            for group in (1, 2):                                                    # queries scored in groups: the same rows and scores
+                grouped = retriever.dense_search(path, numpy.array(queries, numpy.float32), 3, block=3, max_queries=group)
+                self.assertEqual((grouped[0].tolist(), grouped[1].tolist()), (whole[0].tolist(), whole[1].tolist()))
             for block in (2, 100):                                                  # only the rows 2 to 5, numbered in the whole matrix
                 found, scores = retriever.dense_search(path, numpy.array(queries, numpy.float32), 2, block=block, start=2, stop=5)
                 self.assertEqual(found[0].tolist(), [2, 4])                         # query (1,0,0): rows 2 and 4 tie at 2, the lower row first
@@ -787,7 +815,7 @@ class OpenPaidClientTests(unittest.TestCase):
         self.assertIn("2", log.warning.call_args[0][0])
 
 
-class BaselinePromptTests(unittest.TestCase):
+class PassagesPromptTests(unittest.TestCase):
     def test_the_papers_prompt_is_kept_word_for_word_with_the_numbered_passages_in_front_of_the_question(self):
         q = {"question": "Which drug?", "options": {"A": "Aspirin", "B": "Insulin"}}
         prompt = runner.passages_prompt(q, ["First {passage} text.", "Second text."])
@@ -853,6 +881,66 @@ class FilterLabelTests(unittest.TestCase):
         self.assertEqual(pairs[0]["options"], {"A": "x"})
 
 
+class SignalCheckTests(unittest.TestCase):
+    """auc_rank, bootstrap_auc and signal_row: the numbers behind `filter-check`."""
+
+    def test_the_rank_auc_is_the_chance_that_a_helpful_item_scores_above_a_not_helpful_one_with_ties_half(self):
+        self.assertEqual(flt.auc_rank([0.9, 0.8, 0.2, 0.1], [1, 1, 0, 0]), 1.0)
+        self.assertEqual(flt.auc_rank([0.1, 0.2, 0.8, 0.9], [1, 1, 0, 0]), 0.0)
+        self.assertEqual(flt.auc_rank([0.5, 0.5, 0.5, 0.5], [1, 0, 1, 0]), 0.5)                 # all tied: a coin
+        self.assertIsNone(flt.auc_rank([0.1, 0.2], [1, 1]))                                      # one kind only: no AUC
+        self.assertIsNone(flt.auc_rank([], []))
+
+    def test_the_rank_auc_equals_comparing_every_pair_also_with_many_ties(self):
+        import random
+        rng = random.Random(7)
+        for size in (2, 5, 30, 200):
+            scores = [rng.choice([0.1, 0.2, 0.3, 0.5, 0.9]) for _ in range(size)]            # few values: many ties
+            targets = [rng.choice([0, 1]) for _ in range(size)]
+            if len(set(targets)) < 2:
+                continue
+            pos, neg = [s for s, t in zip(scores, targets, strict=True) if t], [s for s, t in zip(scores, targets, strict=True) if not t]
+            every_pair = sum((p > n) + 0.5 * (p == n) for p in pos for n in neg) / (len(pos) * len(neg))
+            self.assertAlmostEqual(flt.auc_rank(scores, targets), every_pair, places=12)
+
+    def test_quality_reports_the_same_auc_as_the_rank_form(self):
+        probabilities, targets = [0.9, 0.4, 0.4, 0.2, 0.7], [1, 1, 0, 0, 0]
+        self.assertEqual(flt.quality(probabilities, targets)["auc"], round(flt.auc_rank(probabilities, targets), 4))
+
+    def test_the_interval_draws_whole_questions_again_and_is_the_same_for_the_same_seed(self):
+        groups = [f"q{i // 3}" for i in range(60)]                                              # 20 questions with 3 pairs each
+        targets = [1 if (i // 3) % 2 else 0 for i in range(60)]                                   # a question's pairs share their label
+        perfect, backwards, constant = [float(t) for t in targets], [1.0 - t for t in targets], [0.5] * 60
+        self.assertEqual(flt.bootstrap_auc(perfect, targets, groups, 200, 0), (1.0, 1.0))
+        self.assertEqual(flt.bootstrap_auc(backwards, targets, groups, 200, 0), (0.0, 0.0))
+        self.assertEqual(flt.bootstrap_auc(constant, targets, groups, 200, 0), (0.5, 0.5))
+        noisy = [(i * 7919) % 101 / 101 for i in range(60)]
+        first, point = flt.bootstrap_auc(noisy, targets, groups, 300, 3), flt.auc_rank(noisy, targets)
+        self.assertEqual(first, flt.bootstrap_auc(noisy, targets, groups, 300, 3))
+        self.assertNotEqual(first, flt.bootstrap_auc(noisy, targets, groups, 300, 4))             # another seed draws other questions
+        self.assertLess(first[0], point - 0.05)                                                    # 20 questions: an interval about 0.2 wide, from the 2.5th
+        self.assertGreater(first[1], point + 0.05)                                                 # to the 97.5th percentile (not to the median)
+
+    def test_the_whole_question_is_drawn_not_single_pairs(self):
+        # the three pairs of a question carry one score, so a draw of single pairs would give a narrower interval than a draw of questions
+        groups = [f"q{i // 3}" for i in range(60)]
+        targets = [1 if (i // 3) % 2 else 0 for i in range(60)]
+        scores = [((i // 3) * 7919) % 101 / 101 for i in range(60)]
+        by_question = flt.bootstrap_auc(scores, targets, groups, 400, 1)
+        by_pair = flt.bootstrap_auc(scores, targets, [f"p{i}" for i in range(60)], 400, 1)
+        self.assertGreater(by_question[1] - by_question[0], by_pair[1] - by_pair[0])
+
+    def test_a_row_says_above_below_or_no_signal_from_its_interval(self):
+        groups = [f"q{i}" for i in range(40)]
+        targets = [i % 2 for i in range(40)]
+        up = flt.signal_row("f", [float(t) for t in targets], targets, groups, 100, 0)
+        down = flt.signal_row("f", [-float(t) for t in targets], targets, groups, 100, 0)
+        none = flt.signal_row("f", [0.5] * 40, targets, groups, 100, 0)
+        self.assertEqual((up["auc"], up["reading"]), (1.0, "above 0.5"))
+        self.assertEqual((down["auc"], down["reading"]), (0.0, "below 0.5"))
+        self.assertEqual((none["auc"], none["ci95"], none["reading"]), (0.5, [0.5, 0.5], "interval includes 0.5: no signal shown"))
+
+
 class RagFilterTests(unittest.TestCase):
     def test_the_filter_input_is_the_authors_text_with_the_question_and_its_options(self):
         q = {"question": "Which drug?", "options": {"A": "Aspirin", "B": "Insulin"}}
@@ -913,10 +1001,19 @@ class MainTests(unittest.TestCase):
     def test_help_and_an_unknown_command(self):
         with mock.patch("builtins.print"):
             self.assertEqual(main.main([]), 0)
+            self.assertEqual(main.main(["--help"]), 0)
             self.assertEqual(main.main(["no-such-command"]), 2)
+
+    def test_an_unknown_command_is_named_on_stderr_and_the_help_alone_is_not_an_error(self):
+        with mock.patch("builtins.print") as shown:
+            main.main(["no-such-command"])
+        self.assertTrue(any(c.args == ("unknown command 'no-such-command'",) and c.kwargs.get("file") is sys.stderr for c in shown.call_args_list))
+        with mock.patch("builtins.print") as shown:
+            main.main(["--help"])
+        self.assertFalse(any("unknown command" in str(c) for c in shown.call_args_list))
 
     def test_every_stage_has_its_command_and_the_help_lists_each(self):
         commands = {"prepare-medqa", "build-corpus", "build-index", "check-leakage", "audit-corpus", "retrieve", "no_retrieval", "standard", "baseline",
-                    "filter-labels", "filter-train", "filter-apply", "evaluate", "compare", "models"}
+                    "filter-labels", "filter-train", "filter-apply", "filter-check", "evaluate", "compare", "models"}
         self.assertEqual(set(main.COMMANDS), commands)
         self.assertTrue(all(re.search(rf"^\s*{c}\s", main.__doc__, re.M) for c in commands))      # 3.13 strips the docstring indentation

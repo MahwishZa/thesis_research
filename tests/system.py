@@ -222,7 +222,7 @@ class WorkspaceTests(unittest.TestCase):
         required = ["DATASHEET.md", *(f"processed/medqa/{f}" for f in ("report.json", "test.jsonl", "train.jsonl", "validation.jsonl"))]
         optional = ["processed/corpus/report.json", "processed/corpus/leakage.json", "processed/corpus/audit.json",
                     "processed/index/report.json"]
-        filter_files = re.compile(r"processed/filter/[^/]+/(labels\.jsonl|report\.json|training\.json)$")        # the labels and the filter's records, not its weights
+        filter_files = re.compile(r"processed/filter/[^/]+/(labels\.jsonl|report\.json|training\.json|check\.json|cv\.json)$")        # the labels and the filter's records, not its weights
         self.assertTrue(set(required) <= set(data), data)
         self.assertEqual([p for p in data if p not in required + optional and not filter_files.match(p)], [])
 
@@ -233,6 +233,19 @@ class WorkspaceTests(unittest.TestCase):
         allowed = re.compile(r"results/((%s)/README\.md|(%s)/medqa/(validation|test)/[^/]+/(predictions\.jsonl|run\.json|report\.json)|"
                              r"experiments\.jsonl|protocol\.json|final_protocol\.json|comparisons/(README\.md|[^/]+\.json))$" % ("|".join(systems), "|".join(systems)))
         self.assertEqual([p for p in files if not allowed.match(p)], [])
+
+    def test_every_text_file_the_code_writes_uses_unix_line_endings(self):
+        """On Windows a text file opened for writing turns "\\n" into "\\r\\n" unless newline="\\n" is given, so the same run would give other bytes (and other
+        SHA-256) on the researcher's laptop than here. Binary writes ("wb", "ab", "r+b") and the helper that writes atomically are not text writes."""
+        pattern = re.compile(r"open\([^()]*?,\s*[\"'](?:w|a)[\"'](?P<rest>[^()]*)\)")
+        loose = [f"{path}: {m.group(0)[:80]}" for path in glob.glob(str(ROOT / "src" / "**" / "*.py"), recursive=True)
+                 for m in pattern.finditer(Path(path).read_text(encoding="utf-8")) if "newline" not in m.group("rest")]
+        self.assertEqual(loose, [])
+
+    def test_the_pinned_article_encoder_is_the_one_the_committed_index_was_built_with(self):
+        from src.models import embeddings
+        recorded = read_json(str(ROOT / "data" / "processed" / "index" / "report.json"))["medcpt"]["encoder"]["revision"]
+        self.assertEqual(embeddings.REVISION["article"], recorded)
 
     def test_src_is_the_researchers_package_layout(self):
         self.assertEqual(sorted(p for p in tracked() if p.startswith("src/")),
@@ -250,7 +263,7 @@ class WorkspaceTests(unittest.TestCase):
                 if other != name:
                     with self.subTest(file=name, other=other):
                         self.assertNotRegex((ROOT / "src" / "pipelines" / name).read_text(encoding="utf-8"), rf"src\.pipelines\.{other[:-3]}\b")
-        for shared in ("runner.py", "runner.py"):                                  # the shared modules know no system
+        for shared in ("runner.py",):                                  # the shared modules know no system
             with self.subTest(file=shared):
                 self.assertNotRegex((ROOT / "src" / shared).read_text(encoding="utf-8"), r"src\.pipelines")
 
@@ -262,12 +275,15 @@ class WorkspaceTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as caught:
                     standard.only_the_standard_search(method)
                 self.assertIn("baseline", str(caught.exception))
-                baseline.not_the_standard_search(method)
+                if method != "medcpt.baseline+filter":                      # E3 is the whole RAG² only: no search without the filter (2026-12-09)
+                    with self.assertRaises(SystemExit):
+                        baseline.only_the_whole_method(method)
+        baseline.only_the_whole_method("medcpt.baseline+filter")
         with self.assertRaises(SystemExit) as caught:
-            baseline.not_the_standard_search("medcpt")
+            baseline.only_the_whole_method("medcpt")
         self.assertIn("standard", str(caught.exception))
         with self.assertRaises(SystemExit):
-            baseline.not_the_standard_search("bm25")
+            baseline.only_the_whole_method("bm25")
 
     def test_every_committed_run_agrees_with_its_folder_its_fingerprint_and_the_experiment_record(self):
         registry = [json.loads(line) for line in (ROOT / "results" / "experiments.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -342,8 +358,9 @@ class WorkspaceTests(unittest.TestCase):
                      "data/raw/pmc/articles.jsonl", "data/processed/corpus/pmc.jsonl",
                      ".env.txt", "data/processed/index/medcpt/embeddings.npy", "data/processed/index/medcpt/ids.txt",
                      "data/processed/index/medcpt/manifest.json",
-                     "data/processed/retrieval/medcpt/validation.jsonl", "data/processed/filter/llama-3.1-8b-instruct/closed/predictions.jsonl",
-                     "data/processed/filter/llama-3.1-8b-instruct/pairs/predictions.jsonl", "data/processed/filter/llama-3.1-8b-instruct/model/model.safetensors"):
+                     "data/processed/retrieval/medcpt/validation.jsonl", "data/processed/retrieval/medcpt.baseline/validation.partial.jsonl", "data/processed/filter/llama-3.1-8b-instruct/closed/predictions.jsonl",
+                     "data/processed/filter/llama-3.1-8b-instruct/pairs/predictions.jsonl", "data/processed/filter/llama-3.1-8b-instruct/model/model.safetensors",
+                     "data/processed/filter/llama-3.1-8b-instruct/cv/fold0.json", "data/processed/filter/llama-3.1-8b-instruct/cv_check/fold0.json"):
             with self.subTest(path=path):
                 self.assertEqual(subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT).returncode, 0)
 

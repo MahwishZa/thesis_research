@@ -1,0 +1,63 @@
+{
+  "run": {
+    "system": "standard",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "gpt-4o-mini-2024-07-18",
+    "model_settings": {
+      "id": "openai/gpt-4o-mini-2024-07-18",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "openai"
+      ]
+    },
+    "prompt": "rag_baseline_v1",
+    "prompt_sha256": "b81075752b273ed7404f0339d83186e393bc9fb63e20eadda213bfb0c1afbd8c",
+    "retrieval": {
+      "method": "medcpt",
+      "k": 1,
+      "hits_sha256": "713a2ee0fb7e89f65bf9350cc25f5798974804b584347ab4dd8e53f123f7ef55",
+      "index_files": {
+        "embeddings.npy": "6e8a29f883236a9af477816fb4e4b7cf31a7b6886bf188d7996a4425c45431fa",
+        "ids.txt": "b0b265da674118dd0a82467d41453f5f32152ace1306ef023df18f5655604cd7"
+      }
+    }
+  },
+  "status": "complete",
+  "partial_run": false,
+  "answer_rule": "standard",
+  "questions": 1272,
+  "answered": 1272,
+  "correct": 1021,
+  "accuracy": 0.8027,
+  "accuracy_95ci_wilson": [
+    0.7799,
+    0.8236
+  ],
+  "readable_answers": 1272,
+  "invalid_answers": 0,
+  "refusals": 0,
+  "truncated": 0,
+  "letters_chosen": {
+    "A": 300,
+    "B": 319,
+    "C": 351,
+    "D": 302
+  },
+  "letters_true": {
+    "A": 330,
+    "B": 316,
+    "C": 352,
+    "D": 274
+  },
+  "majority_letter_accuracy": 0.2767,
+  "passages_per_question": 1.0,
+  "questions_without_passages": 0,
+  "tokens_in": 586588,
+  "tokens_out": 520096,
+  "mean_seconds": 6.24
+}

@@ -250,7 +250,7 @@ PMC_PREFIX = re.compile(r"PMC\d+\.\d+")
 PMC_RULE = re.compile(r"^.{0,2}={30}.{0,2}$", re.M)          # a line of 30 "=" (the text files wrap it in control characters at times)
 REFERENCE_HEADINGS = frozenset(("references", "reference list", "literature cited", "bibliography", "works cited", "references and notes"))
 REFERENCE_LINE = re.compile(r"^(?:\d{1,3}[.)]?\s+)?[A-Z][\w'’-]+(?: [\w'’-]+){0,2} [A-Z]{1,3}\b.*\b(?:19|20)\d{2}\b")   # "Surname AB ... 2004"
-ENGLISH_WORDS = frozenset("the of and in to a is for with that was as were are by on".split())
+ENGLISH_WORDS = frozenset(["the", "of", "and", "in", "to", "a", "is", "for", "with", "that", "was", "as", "were", "are", "by", "on"])
 
 
 def pmc_candidates(articles):
@@ -318,8 +318,8 @@ def pmc_download(folder, articles, refresh, log):
     candidates = pmc_candidates(articles)
     todo = [k for k in candidates if k not in have and k not in skipped]
     log.info(f"pmc: {len(candidates)} candidate articles, {len(have)} downloaded, {len(skipped)} skipped, {len(todo)} to look at")
-    with concurrent.futures.ThreadPoolExecutor(PMC_WORKERS) as pool, open(path, "a", encoding="utf-8") as out, \
-            open(skipped_path, "a", encoding="utf-8") as bad:
+    with concurrent.futures.ThreadPoolExecutor(PMC_WORKERS) as pool, open(path, "a", encoding="utf-8", newline="\n") as out, \
+            open(skipped_path, "a", encoding="utf-8", newline="\n") as bad:
         for start in range(0, len(todo), 200):
             for key, (record, why) in zip(todo[start:start + 200], pool.map(pmc_article, todo[start:start + 200]), strict=True):
                 if record:

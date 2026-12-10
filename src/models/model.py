@@ -89,11 +89,16 @@ def chat_reply(r):
     return reply
 
 
+RATE_LIMIT_RETRIES = 20       # a host that says "too many requests" (429) is waited out for about half an hour before the run stops
+
+
 def post_json(url, head, body, retries=6, timeout=180, log=None):
-    """POST with retries for busy or failing servers (honouring Retry-After). A refusal by the host's content moderation raises
-    Refused; any other error raises ApiError at once."""
+    """POST with retries for busy or failing servers (honouring Retry-After): `retries` retries with waits of 2, 4, 8 ... up to 60 s; a 429 (the host
+    is rate-limiting) is waited out longer, up to RATE_LIMIT_RETRIES retries with waits up to 120 s, because it usually clears by itself. A refusal by
+    the host's content moderation raises Refused; any other error raises ApiError at once."""
     data = json.dumps(body).encode("utf-8")
-    for attempt in range(retries + 1):
+    attempt, limit = 0, retries
+    while True:
         try:
             req = urllib.request.Request(url, data=data, headers=head, method="POST")
             with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -102,17 +107,21 @@ def post_json(url, head, body, retries=6, timeout=180, log=None):
             detail = e.read().decode("utf-8", "replace")[:500]
             if e.code == 403 and MODERATION.search(detail):
                 raise Refused(f"refused by the host's content moderation (HTTP 403: {detail})") from None
-            if e.code not in RETRY_CODES or attempt == retries:
+            if e.code == 429:
+                limit = max(limit, RATE_LIMIT_RETRIES)
+            if e.code not in RETRY_CODES or attempt >= limit:
                 raise ApiError(f"HTTP {e.code}: {detail}") from None
-            wait = float(e.headers.get("Retry-After") or min(60, 2 ** (attempt + 1)))
+            wait = float(e.headers.get("Retry-After") or min(120 if e.code == 429 else 60, 2 ** (attempt + 1)))
+            why = f"HTTP {e.code}: {detail[:400]}"
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, ValueError) as e:     # ValueError: a reply that is not JSON
-            if attempt == retries:
+            if attempt >= limit:
                 raise ApiError(f"network error: {e}") from None
             wait = min(60, 2 ** (attempt + 1))
+            why = f"{type(e).__name__}: {e}"[:300]
         if log:
-            log.warning(f"retry {attempt + 1}/{retries} in {wait:.0f} s")
+            log.warning(f"retry {attempt + 1}/{limit} in {wait:.0f} s ({why})")
         time.sleep(wait)
-    raise ApiError("no answer after all retries")
+        attempt += 1
 
 
 class Client:
@@ -191,7 +200,7 @@ def models_main(argv=None):
         if a.endpoints and row["found"]:
             with urllib.request.urlopen(f"{MODELS_URL}/{row['id']}/endpoints", timeout=60) as r:
                 for e in endpoint_rows(json.loads(r.read().decode("utf-8"))):
-                    log.info(f"    host {str(e['provider']):18s} tag {str(e['tag']):22s} precision {str(e['quantization']):8s} "
+                    log.info(f"    host {e['provider']!s:18s} tag {e['tag']!s:22s} precision {e['quantization']!s:8s} "
                              f"$ in {e['usd_per_million_in']}, "
                              f"out {e['usd_per_million_out']}; context {e['context']}; seed {'yes' if e['seed'] else 'no'}; "
                              f"log-probabilities {'yes' if e['logprobs'] else 'no'}")

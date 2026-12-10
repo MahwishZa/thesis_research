@@ -32,6 +32,8 @@ ENCODERS = {"medcpt": lambda: MedCPT("article")}
 DTYPE = "<f2"                                        # float16, little-endian: 2 bytes per number
 MAGIC = b"\x93NUMPY\x01\x00"
 PROGRESS_EVERY = 50_000
+
+
 def npy_header(rows, dim):
     """The header of a NumPy format 1.0 file for a (rows, dim) float16 matrix, padded with spaces to a multiple of 64 bytes."""
     text = "{'descr': '%s', 'fortran_order': False, 'shape': (%d, %d), }" % (DTYPE, rows, dim)

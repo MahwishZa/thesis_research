@@ -13,8 +13,9 @@ Systems (paid: need --allow-paid; results/<system>/)
   baseline       E3, the base paper's RAG²: reasoning query, balanced search, re-ranking, filter (src/pipelines/baseline.py)
 RAG² filter (src/models/filter.py)
   filter-labels  labels for the filter: train questions answered closed-book and with one passage at a time (paid)
-  filter-train   trains the filter (Flan-T5) on those labels (on the GPU, free)
+  filter-train   trains the filter (Flan-T5) on those labels or on that file (on a GPU, free)
   filter-apply   marks each passage of a saved search helpful or not with the trained filter (writes <method>+filter; free)
+  filter-check   is there any signal for "helpful" in the labelled pairs? AUC with 95% intervals of free signals and of Flan-T5 without training (free)
 Results (free)
   evaluate       accuracy with its 95% interval and the checks of each run (report.json)
   compare        paired comparisons of runs on the same questions (McNemar, Holm)
@@ -32,6 +33,7 @@ COMMANDS = {"prepare-medqa": ("src.data.preprocessing", "prepare_medqa_main"),
             "filter-labels": ("src.models.filter", "filter_labels_main"),
             "filter-train": ("src.models.filter", "filter_train_main"),
             "filter-apply": ("src.models.filter", "filter_apply_main"),
+            "filter-check": ("src.models.filter", "filter_check_main"),
             "evaluate": ("src.evaluation.evaluate", "evaluate_main"), "compare": ("src.evaluation.evaluate", "compare_main"),
             "models": ("src.models.model", "models_main")}
 
@@ -42,8 +44,11 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     if not argv or argv[0] in ("-h", "--help") or argv[0] not in COMMANDS:
+        asked = bool(argv) and argv[0] not in ("-h", "--help")
+        if asked:
+            print(f"unknown command {argv[0]!r}", file=sys.stderr)
         print(__doc__)
-        return 0 if not argv or argv[0] in ("-h", "--help") else 2
+        return 2 if asked else 0
     module, function = COMMANDS[argv[0]]
     return getattr(importlib.import_module(module), function)(argv[1:])
 

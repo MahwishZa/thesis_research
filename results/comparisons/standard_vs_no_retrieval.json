@@ -1,0 +1,51 @@
+{
+  "method": "McNemar's exact test over questions; Holm over the pairs of this file",
+  "answer_rule": "standard",
+  "pairs": [
+    {
+      "a": "results/standard/medqa/validation/llama-3.1-8b-instruct__medcpt-k1",
+      "b": "results/no_retrieval/medqa/validation/llama-3.1-8b-instruct",
+      "dataset": "medqa",
+      "split": "validation",
+      "questions": 1272,
+      "partial": false,
+      "accuracy_a": 0.6533,
+      "accuracy_b": 0.6698,
+      "difference": -0.0165,
+      "only_a_right": 151,
+      "only_b_right": 172,
+      "p_mcnemar": 0.265753,
+      "p_holm": 0.531506
+    },
+    {
+      "a": "results/standard/medqa/validation/mistral-small-3.2-24b-instruct__medcpt-k1",
+      "b": "results/no_retrieval/medqa/validation/mistral-small-3.2-24b-instruct",
+      "dataset": "medqa",
+      "split": "validation",
+      "questions": 1272,
+      "partial": false,
+      "accuracy_a": 0.805,
+      "accuracy_b": 0.8137,
+      "difference": -0.0086,
+      "only_a_right": 72,
+      "only_b_right": 83,
+      "p_mcnemar": 0.421939,
+      "p_holm": 0.531506
+    },
+    {
+      "a": "results/standard/medqa/validation/gpt-4o-mini-2024-07-18__medcpt-k1",
+      "b": "results/no_retrieval/medqa/validation/gpt-4o-mini-2024-07-18",
+      "dataset": "medqa",
+      "split": "validation",
+      "questions": 1272,
+      "partial": false,
+      "accuracy_a": 0.8027,
+      "accuracy_b": 0.816,
+      "difference": -0.0134,
+      "only_a_right": 58,
+      "only_b_right": 75,
+      "p_mcnemar": 0.165083,
+      "p_holm": 0.495249
+    }
+  ]
+}

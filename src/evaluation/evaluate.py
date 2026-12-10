@@ -166,7 +166,7 @@ def compare_main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m src.main compare", description="Paired comparisons of runs on the same questions "
                                  "(McNemar's exact test, Holm over all pairs given together).")
     ap.add_argument("--pair", nargs=2, action="append", required=True, metavar=("RUN_A", "RUN_B"))
-    ap.add_argument("--out", required=True, help="the JSON file to write, e.g. results/comparisons/no_retrieval_vs_rag.json")
+    ap.add_argument("--out", required=True, help="the JSON file to write, e.g. results/comparisons/standard_vs_no_retrieval.json")
     ap.add_argument("--data", default="data")
     ap.add_argument("--allow-incomplete", action="store_true", help="also compare stopped runs, on the questions both answered (a check of the pipeline)")
     ap.add_argument("--answer-rule", default="study", choices=["study", "recorded", *sorted(runner.ANSWER_RULES)],

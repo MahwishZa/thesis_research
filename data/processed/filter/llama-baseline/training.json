@@ -1,0 +1,100 @@
+{
+  "model": "llama-baseline",
+  "base": "google/flan-t5-base",
+  "epochs": 8,
+  "patience": 3,
+  "epochs_done": 5,
+  "complete": true,
+  "stopped_early": true,
+  "lr": 0.0001,
+  "optimizer": "adamw",
+  "batch": 16,
+  "seed": 0,
+  "train_pairs": 4356,
+  "held_out_pairs": 465,
+  "helpful_in_train": 2680,
+  "labels_sha256": "7e50263c98c093ff870fc092615f85f4724c2d41ed5233b8db80332b17eae162",
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.384,
+      "seconds": 6303.7,
+      "pairs_per_second": 0.69,
+      "held_out": {
+        "examples": 465,
+        "accuracy": 0.6129,
+        "recall_helpful": 1.0,
+        "recall_not_helpful": 0.0,
+        "recall": 0.5,
+        "auc": 0.5149,
+        "predicted_helpful": 465
+      }
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.3413,
+      "seconds": 6329.2,
+      "pairs_per_second": 0.69,
+      "held_out": {
+        "examples": 465,
+        "accuracy": 0.6065,
+        "recall_helpful": 0.9895,
+        "recall_not_helpful": 0.0,
+        "recall": 0.4947,
+        "auc": 0.5607,
+        "predicted_helpful": 462
+      }
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.3377,
+      "seconds": 6306.1,
+      "pairs_per_second": 0.69,
+      "held_out": {
+        "examples": 465,
+        "accuracy": 0.6129,
+        "recall_helpful": 1.0,
+        "recall_not_helpful": 0.0,
+        "recall": 0.5,
+        "auc": 0.5579,
+        "predicted_helpful": 465
+      }
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.3176,
+      "seconds": 6384.8,
+      "pairs_per_second": 0.68,
+      "held_out": {
+        "examples": 465,
+        "accuracy": 0.5634,
+        "recall_helpful": 0.6877,
+        "recall_not_helpful": 0.3667,
+        "recall": 0.5272,
+        "auc": 0.5288,
+        "predicted_helpful": 310
+      }
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.2818,
+      "seconds": 6215.8,
+      "pairs_per_second": 0.7,
+      "held_out": {
+        "examples": 465,
+        "accuracy": 0.5871,
+        "recall_helpful": 0.8386,
+        "recall_not_helpful": 0.1889,
+        "recall": 0.5137,
+        "auc": 0.5431,
+        "predicted_helpful": 385
+      }
+    }
+  ],
+  "kept_epoch": 2,
+  "kept_held_out_score": 0.5607,
+  "threshold": 0.7164615656547806,
+  "held_out_recall_at_threshold": 0.5601,
+  "weights_sha256": "3f3cb6afb83c404164afda00766adbfef8e698d2c90f149b816550ed61d17638",
+  "note": "the epoch with the best held-out AUC is kept (recall if there is no AUC); the cut-off is the one with the best held-out recall (0.5 when the held-out pairs hold one kind only); the held-out pairs are train questions never trained on"
+}

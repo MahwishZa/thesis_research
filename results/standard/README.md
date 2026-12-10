@@ -12,5 +12,6 @@ Always answering the most frequent letter scores 27.7%.
 |---|---|---|---|---|---|---|---|---|---|
 | llama-3.1-8b-instruct | medcpt | 1 | 1.00 | 0 | 65.3% | [62.7, 67.9] | 15 | 6 | `results/standard/medqa/validation/llama-3.1-8b-instruct__medcpt-k1` |
 | mistral-small-3.2-24b-instruct | medcpt | 1 | 1.00 | 0 | 80.5% | [78.2, 82.6] | 1 | 1 | `results/standard/medqa/validation/mistral-small-3.2-24b-instruct__medcpt-k1` |
+| gpt-4o-mini-2024-07-18 | medcpt | 1 | 1.00 | 0 | 80.3% | [78.0, 82.4] | 0 | 0 | `results/standard/medqa/validation/gpt-4o-mini-2024-07-18__medcpt-k1` |
 
-Settings of these runs (from their run.json): prompt `rag_baseline_v1`; answer rule `standard`; temperature 0.0; seed 0; output limit 2,048 tokens; hosts: llama-3.1-8b-instruct on deepinfra/fp8; mistral-small-3.2-24b-instruct on deepinfra/fp8/flex.
+Settings of these runs (from their run.json): prompt `rag_baseline_v1`; answer rule `standard`; temperature 0.0; seed 0; output limit 2,048 tokens; hosts: gpt-4o-mini-2024-07-18 on openai; llama-3.1-8b-instruct on deepinfra/fp8; mistral-small-3.2-24b-instruct on deepinfra/fp8/flex.

@@ -131,6 +131,20 @@ def record_run(registry, settings, out_dir, status, answered, total):
     with open(registry, "a", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
+def saved_answers(out_dir, questions, settings):
+    """(how many of `questions` already have a saved answer in out_dir, why `run` would stop instead of going on or None): what `run` would find,
+    looked at without asking anything (for a dry run that shows the real number of calls)."""
+    info_path, pred_path = os.path.join(out_dir, "run.json"), os.path.join(out_dir, "predictions.jsonl")
+    if not os.path.exists(info_path):
+        return 0, None
+    before = read_json(info_path)["settings"]
+    changed = [k for k in settings if before.get(k) != settings[k]]
+    if changed:
+        return 0, f"{out_dir} holds a run with other settings ({', '.join(changed)}): the real command would stop"
+    done = {r["id"] for r in read_jsonl(pred_path)} if os.path.exists(pred_path) else set()
+    return sum(q["id"] in done for q in questions), None
+
+
 def run(questions, ask, out_dir, settings, workers=1, log=None, registry=None, make_prompt=None, extra=None, limit=None, parse=None):
     """Asks every question not yet answered in out_dir/predictions.jsonl. `ask(text)` returns the reply dict of src.models.model.
     `make_prompt(q)` builds the prompt; `extra(q)` gives fields added to the question's saved record;
@@ -212,16 +226,16 @@ def run_folder(results, system, dataset, split, model):
     return os.path.join(results, system, dataset, split, model)
 
 
-def rag_main(argv, system, command, description, method_help, default_method, check_method):
+def rag_main(argv, system, command, description, method_help, default_method, check_method, default_k=5):
     """The run command of one retrieval-augmented system: `system` names its results folder and its settings, `check_method(method)` stops the
-    command when the method belongs to another system."""
+    command when the method belongs to another system, `default_k` is the k used when --k is not given."""
     ap = argparse.ArgumentParser(prog=f"python -m src.main {command}", description=description)
     ap.add_argument("--model", required=True, choices=sorted(MODELS))
     ap.add_argument("--method", default=default_method, help=method_help)
     ap.add_argument("--split", default="validation", choices=["train", "validation", "test"],
                     help="validation for every choice (default); train only to check the answer format (with --limit and a search made "
                          "with --limit; never to evaluate); test only for configurations frozen in results/final_protocol.json")
-    ap.add_argument("--k", type=int, default=5, help="passages per question (default 5)")
+    ap.add_argument("--k", type=int, default=default_k, help=f"passages per question (default {default_k})")
     ap.add_argument("--dataset", default="medqa", choices=sorted(DATASETS))
     ap.add_argument("--workers", type=int, default=1, help="questions asked at the same time (default 1)")
     ap.add_argument("--limit", type=int, help="ask no more than this many questions in all (a short, cheap check of the settings; the same command "
@@ -239,7 +253,7 @@ def rag_main(argv, system, command, description, method_help, default_method, ch
     if a.limit is not None and split == "test":
         raise SystemExit("--limit is not for the test split: it is run whole, once")
     questions = load_questions(a.data, a.dataset, split)
-    hits, retrieval = load_hits(a.data, a.method, split, a.k, a.limit, a.results)
+    hits, retrieval = load_hits(a.data, a.method, split, a.k, a.limit, a.results, model=a.model)
     texts = load_passages(a.data, {i for ids in hits.values() for i in ids})
     qpath = question_file(a.data, a.dataset, split)
     settings = {"system": system, "dataset": a.dataset, "split": split, "questions": qpath.replace("\\", "/"),

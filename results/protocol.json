@@ -11,8 +11,8 @@
   },
   "experiments": {
     "E1_no_retrieval": "the model answers from its own knowledge; its saved reply is also the rationale used by E3",
-    "E2_standard": "the question is the search text; one pooled search over the whole library; ONE passage goes in the prompt (k = 1), as the base paper's plain-retrieval baselines (Table 2: MedCPT k = 1). The E2 runs at k = 3, 5 and 10 on validation are kept as a sensitivity analysis and as a second, tuned baseline",
-    "E3_baseline": "the model's own reply (without its answer line) is the search text; one search per source; the pooled candidates are re-scored by the MedCPT cross-encoder against the ORIGINAL question (the paper's text; the released code re-scores with the search text, a discrepancy); a Flan-T5 filter trained on perplexity-based labels keeps the helpful passages; built and run step by step on validation (rationale query, then balanced search, then re-ranking, then filter)",
+    "E2_standard": "the question is the search text; one pooled search over the whole library; the top k = 1 passage goes into the prompt, as the base paper's plain MedCPT baseline (Table 2: MedCPT k = 1; Tables 3 and 4 also use k = 1) (the researcher, 2026-12-10: \"do the experiments similar to E1 and E2 only have k = 1? If so, correct the code and results accordingly\"); E2 is run at k = 1 only, so E2 has no k to choose; the earlier E2 runs at k = 3, 5 and 10 were removed from the repository and its history on 2026-12-10; E1 has no k; GPT-4o-mini E2 at k = 1 is done and stays on hold otherwise (the supervisor, 2026-12-09)",
+    "E3_baseline": "(only the whole method with a TRAINED filter is E3; the runs without the filter and with an untrained filter were removed on 2026-12-09) the model's own reply (without its answer line) is the search text; one search per source; the pooled candidates are re-scored by the MedCPT cross-encoder against the ORIGINAL question (the paper's text; the released code re-scores with the search text, a discrepancy); a Flan-T5 filter trained on perplexity-based labels keeps the helpful passages; built and run step by step on validation (rationale query, then balanced search, then re-ranking, then filter)",
     "E4_proposed": "designed after E2 and E3 have been analysed (fixed and broken answers, by source); built as a superset of E3"
   },
   "same_for_all_experiments": [
@@ -21,13 +21,13 @@
     "the question and option layout and the base prompt wording with its last-line request 'Answer: <letter>'",
     "the answer-reading rule (src/runner.py, STUDY_RULE), frozen before any run and not changed afterwards",
     "the metric and the tests; all choices on validation; test run once per frozen configuration",
-    "for E2, E3 and E4: the library files, the MedCPT retriever, the passages template, the candidate list of k (E2 itself is fixed at k = 1)"
+    "for E2, E3 and E4: the library files, the MedCPT retriever, the passages template (E2 uses k = 1; E3 and E4 choose k on validation from the paper's grid 1, 2, 4, 8, 16, 32)"
   ],
   "may_differ_by_design": [
     "whether passages are used (E1 none)",
     "the search text (question in E2, the model's reasoning in E3)",
     "how passages are chosen (pooled search in E2; balanced search, re-ranking and filter in E3)",
-    "the number of passages (k from the same candidate list; E3 may pass fewer after the filter: the average number per question is reported beside every result)",
+    "the number of passages (E2: 1; E3 and E4: k from the paper's grid, and E3 may pass fewer after the filter: the average number per question is reported beside every result)",
     "the extra steps of E4"
   ],
   "models": {
@@ -80,7 +80,7 @@
       5,
       10
     ],
-    "choice": "FOLLOWING THE BASE PAPER (the researcher, 2026-12-08: \"Follow the base paper\"): E2, the plain-retrieval baseline, uses k = 1 passage as the paper's MedCPT baselines do; E3 (RAG2) and E4 choose their k on validation from the candidate list, as the paper chooses the k of RAG2 on validation (from 1 to 32 in the paper; here at most 10 because of the budget); ties keep the smaller k. Fairness check: E3 and E4 are compared both with E2 at k = 1 (the paper's baseline) and with E2 at its own best validation k (the sweep of 2026-12-08 on Llama and Mistral: Llama best k = 1, Mistral best k = 10)",
+    "choice": "FOLLOWING THE BASE PAPER (the researcher, 2026-12-08 and 2026-12-10): E2, the plain-retrieval baseline, is run at k = 1 only, as the paper reports its MedCPT baseline (Table 2); E3 (RAG2) and E4 choose their k on validation from the paper's grid, read from its Figure 3 on 2026-12-10: k = 1, 2, 4, 8, 16 and 32 (the paper chooses the k of RAG2 and MedRAG on validation; approved by the researcher on 2026-12-10); ties keep the smaller k. Comparison: E3 and E4 are compared with E2 at k = 1 (the paper's baseline) and with E1",
     "e2_sweep_validation_2026_12_08": {
       "no_retrieval": {
         "llama-3.1-8b-instruct": 0.67,
@@ -125,7 +125,8 @@
     "Llama-3.1-8B-Instruct instead of Llama-3-8B-Instruct; Mistral Small 3.2 and GPT-4o-mini instead of Meerkat-7B and GPT-4o",
     "fp8 hosted models through OpenRouter instead of vLLM in full precision (precision in the paper not stated)",
     "a library of about 1.9% of the paper's size; PubMed and PMC are spread samples",
-    "a smaller filter trained on fewer questions with labels from one model (the paper's filter checkpoint is not available)",
+    "the filter is Flan-T5-large trained by the researcher as in the paper (learning rate 3e-5, batch 16, at most 40 epochs, 512 tokens) on labels made with the study's own LLM calls from the paper's retrieval (reasoning query, balanced search, re-ranking) on MedQA train questions only (the paper also uses MedMCQA; the paper's filter checkpoint is not available); an untrained filter is NOT used (the supervisor's decision, 2026-12-09); deviations: the labelled pool is smaller (planned 4,000 questions against at least 23,600 pairs in the authors' pool), training stops early when the held-out AUC has not improved for 5 epochs, the labels are the words yes and no instead of two new tokens, the labelling host is CoreWeave (the only Llama host with log-probabilities) and the training runs on a rented GPU; the numbers are written here after the training",
+    "E3 and E4 use the paper's grid k = 1, 2, 4, 8, 16, 32 and E2 uses k = 1; for E3 and E4 each model has ONE saved search made with --k 32 (a re-ranking pool of 4 x 32 hits) and every k takes the first k hits of it, instead of a pool of 4k hits for each k as the authors' code; the earlier Llama E3 runs (a pool of 4 x 10 hits) and the E2 runs at k = 3, 5 and 10 were removed from the repository and its history on 2026-12-10",
     "output limit 2,048 tokens, prompts for the passages and the answer-reading rule are the researcher's (the paper gives none)"
   ],
   "information_missing_in_the_paper_and_its_code": [

@@ -1,6 +1,7 @@
-# Python 3.11 or newer. The closed-book (LLM-only) stage needs nothing beyond Python: the models are called through OpenRouter's
+# Python 3.11 or newer. The no_retrieval stage needs nothing beyond Python: the models are called through OpenRouter's
 # web API with the standard library, and the key goes in .env (OPENROUTER_API_KEY=...), never here.
-# The dense index (build-index) and the dense search need the MedCPT encoders: the versions on the researcher's laptop (2026-12-04).
+# The dense index (build-index), the search (retrieve) and the RAG² filter (filter-train, filter-apply) need these: the versions on the
+# researcher's laptop (2026-12-04).
 # torch with CUDA comes from the PyTorch index (her build: 2.15.0+cu132); from PyPI alone, Windows gets the CPU-only build.
 torch==2.15.0
 transformers==5.24.0

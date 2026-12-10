@@ -1,0 +1,36 @@
+{
+  "settings": {
+    "system": "standard",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "gpt-4o-mini-2024-07-18",
+    "model_settings": {
+      "id": "openai/gpt-4o-mini-2024-07-18",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "openai"
+      ]
+    },
+    "prompt": "rag_baseline_v1",
+    "prompt_sha256": "b81075752b273ed7404f0339d83186e393bc9fb63e20eadda213bfb0c1afbd8c",
+    "retrieval": {
+      "method": "medcpt",
+      "k": 1,
+      "hits_sha256": "713a2ee0fb7e89f65bf9350cc25f5798974804b584347ab4dd8e53f123f7ef55",
+      "index_files": {
+        "embeddings.npy": "6e8a29f883236a9af477816fb4e4b7cf31a7b6886bf188d7996a4425c45431fa",
+        "ids.txt": "b0b265da674118dd0a82467d41453f5f32152ace1306ef023df18f5655604cd7"
+      }
+    }
+  },
+  "status": "complete",
+  "answered": 1272,
+  "of": 1272,
+  "config_sha256": "c9deab34931643564d08e858edac35f338a8d15a4b077b4a708bffa5159d71af",
+  "code_commit": "ff30c419cda0c97ee6f121ee58f9057baf1dea4e",
+  "answer_rule_at_run": "standard"
+}

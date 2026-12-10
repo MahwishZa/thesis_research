@@ -1,0 +1,91 @@
+{
+  "model": "llama-3.1-8b-instruct",
+  "labels_sha256": "2a344a0136b5bee380df5d38631dcc3b78327022f7ad52148dacd3579ecfc75b",
+  "pairs": 1189,
+  "questions": 628,
+  "helpful": 720,
+  "not_helpful": 469,
+  "draws": 1000,
+  "seed": 0,
+  "zero_shot_models": [
+    "google/flan-t5-base",
+    "google/flan-t5-large"
+  ],
+  "zero_shot_precision": "bfloat16",
+  "features": [
+    {
+      "feature": "search position (rank 1 = best)",
+      "auc": 0.5023,
+      "ci95": [
+        0.4753,
+        0.5304
+      ],
+      "reading": "interval includes 0.5: no signal shown"
+    },
+    {
+      "feature": "passage length in words",
+      "auc": 0.512,
+      "ci95": [
+        0.5003,
+        0.5239
+      ],
+      "reading": "above 0.5"
+    },
+    {
+      "feature": "random numbers (a control: its interval should include 0.5)",
+      "auc": 0.515,
+      "ci95": [
+        0.4827,
+        0.5483
+      ],
+      "reading": "interval includes 0.5: no signal shown"
+    },
+    {
+      "feature": "MedCPT search score (higher = closer to the question)",
+      "auc": 0.4759,
+      "ci95": [
+        0.4319,
+        0.519
+      ],
+      "reading": "interval includes 0.5: no signal shown"
+    },
+    {
+      "feature": "closed-book perplexity of the reply (higher = the model is less sure)",
+      "auc": 0.5213,
+      "ci95": [
+        0.4789,
+        0.5665
+      ],
+      "reading": "interval includes 0.5: no signal shown"
+    },
+    {
+      "feature": "MedCPT cross-encoder score against the question",
+      "auc": 0.5331,
+      "ci95": [
+        0.4954,
+        0.5696
+      ],
+      "reading": "interval includes 0.5: no signal shown"
+    },
+    {
+      "feature": "zero-shot google/flan-t5-base (no training): P(yes)",
+      "auc": 0.5166,
+      "ci95": [
+        0.4753,
+        0.5571
+      ],
+      "reading": "interval includes 0.5: no signal shown"
+    },
+    {
+      "feature": "zero-shot google/flan-t5-large (no training): P(yes)",
+      "auc": 0.5516,
+      "ci95": [
+        0.5143,
+        0.5902
+      ],
+      "reading": "above 0.5"
+    }
+  ],
+  "not_checked": {},
+  "note": "train questions only; the AUC of a feature is how well it ranks helpful pairs above not-helpful ones; the interval draws whole questions again (the three pairs of a question share their closed-book answer); every interval is at 95% and not corrected for the number of signals looked at, so about one in twenty shows a signal by chance"
+}

@@ -5,11 +5,12 @@ question, or for the model's own reasoning.
   <method>: medcpt                the question searches the whole index (one pooled search): the standard RAG of experiment 2
             medcpt.rat            the model's closed-book reasoning searches the whole index (with --rationales)
             medcpt.bal            the question searches every source on its own, k hits each, one hit from each source in turn
-            medcpt.baseline           the paper's retrieval step (with --rationales): reasoning query, every source searched on its own for
+            medcpt.baseline       the paper's retrieval step (with --rationales): reasoning query, every source searched on its own for
                                   k hits, the pooled candidates re-ranked by the MedCPT cross-encoder against the ORIGINAL question,
                                   the k best kept
 
-  data/processed/retrieval/<method>/<split>.jsonl   per question: id and its hits [{id, score}] best first   (git-ignored)
+  data/processed/retrieval/<method>/<split>.jsonl   per question: id and its hits [{id, score}] best first   (git-ignored; a search made from a
+                                                    model's own reasoning is kept per model: <method>/<model>/<split>.jsonl)
   data/processed/retrieval/<method>/<split>.json    what they are made from: the question file, the index files, k, the query rule
 
 A search by reasoning ("medcpt.rat", "medcpt.baseline") searches with the model's closed-book reply instead of the question (the paper's
@@ -28,6 +29,8 @@ index files are checked against the SHA-256 values of data/processed/index/repor
 MedCPT: the query encoder's [CLS] vector against every chunk vector by inner product, exactly (no approximate index). Ties go to the
 lower row, so a search is the same every time."""
 import argparse
+import hashlib
+import json
 import os
 import re
 import glob
@@ -37,7 +40,7 @@ from collections import Counter
 from src.data.preprocessing import load_questions, question_file
 from src.models.embeddings import MedCPT, MedCPTCrossEncoder
 from src.retrieval.corpus import load_passages
-from src.utils import file_sha256, get_logger, read_json, read_jsonl, write_json, write_jsonl
+from src.utils import file_sha256, get_logger, read_json, read_jsonl, repair_jsonl, write_json, write_jsonl
 
 QUERY_ENCODERS = {"medcpt": lambda: MedCPT("query")}
 RERANKERS = {"medcpt": MedCPTCrossEncoder}
@@ -81,6 +84,26 @@ def find_by_hash(sha, results="results"):
     return None
 
 
+def search_folder(data, method, model=None):
+    """Where a saved search lives: data/processed/retrieval/<method>, and for a search made from a model's own reasoning (medcpt.rat and
+    medcpt.baseline, also after the filter) data/processed/retrieval/<method>/<model>. The base paper lets the SAME model write the reasoning and
+    answer, so each model has its own saved search and one never replaces or stands in for another's."""
+    folder = os.path.join(data, "processed", "retrieval", method)
+    if parse_method(method)[1] in (RATIONALE, BASELINE):
+        if not model:
+            raise SystemExit(f"{method} is made from one model's own reasoning: say which model (its search is kept in {folder}/<model>)")
+        folder = os.path.join(folder, model)
+    return folder
+
+
+def run_model(replies):
+    """The model that wrote the replies in `replies` (a closed-book predictions.jsonl): the "model" in the run.json beside it."""
+    info = os.path.join(os.path.dirname(replies), "run.json")
+    if not os.path.isfile(info):
+        raise SystemExit(f"{info} is not there: the replies must come from a finished no_retrieval run, so that the search is kept for the model that wrote them")
+    return read_json(info)["settings"]["model"]
+
+
 def search_problem(method, meta, index_report, question_sha, results="results"):
     """Why a saved search is not current (text), or None: other questions, another index, or other rationales."""
     if meta["question_file_sha256"] != question_sha:
@@ -118,6 +141,33 @@ def rerank(question, pool_hits, reranker, passages, k, batch_size=32):
     return [(ids[i], scores[i]) for i in order[:k]]
 
 
+def rerank_all(questions, candidates, reranker, passages, k, batch_size, checkpoint, fingerprint, log):
+    """The k best of each question's candidates by `rerank` (against the ORIGINAL question). Every finished question is appended to the file
+    `checkpoint` at once, so a run that stops (a crash, Ctrl+C, no memory) goes on from there when the same command is run again; a checkpoint of
+    another search (other `fingerprint`) is thrown away, never mixed in."""
+    repair_jsonl(checkpoint)
+    done = {}
+    saved = read_jsonl(checkpoint) if os.path.isfile(checkpoint) else []
+    if saved and saved[0].get("fingerprint") == fingerprint:
+        done = {r["id"]: [(i, s) for i, s in r["hits"]] for r in saved[1:]}
+        if done:
+            log.info(f"going on: {len(done)} of {len(questions)} questions were re-ranked before the stop")
+    else:
+        write_jsonl(checkpoint, [{"fingerprint": fingerprint}])
+    hits, started = [], time.perf_counter()
+    with open(checkpoint, "a", encoding="utf-8", newline="\n") as f:
+        for number, (q, cand) in enumerate(zip(questions, candidates, strict=True), 1):
+            if q["id"] in done:
+                hits.append(done[q["id"]])
+                continue
+            hits.append(rerank(q["question"], cand, reranker, passages, k, batch_size))
+            f.write(json.dumps({"id": q["id"], "hits": hits[-1]}) + "\n")
+            f.flush()
+            if number % 100 == 0 or number == len(questions):
+                log.info(f"{number}/{len(questions)} questions re-ranked in {time.perf_counter() - started:.0f} s")
+    return hits
+
+
 def rationale_query(text):
     """The model's reply without its answer line(s): what is left is the reasoning, the query of a "rat" search."""
     return ANSWER_LINE.sub("", text or "").strip()
@@ -138,13 +188,17 @@ def read_ids(path):
         return f.read().splitlines()
 
 
-def dense_search(matrix_path, vectors, k, block=100_000, start=0, stop=None):
+def dense_search(matrix_path, vectors, k, block=100_000, start=0, stop=None, max_queries=1000):
     """(rows, scores): arrays (queries, k) of the k chunks with the largest inner product for each query vector, best first
     (ties: the lower row), among the rows start to stop (default all; the rows returned are numbered in the whole matrix). The
-    float16 matrix is read in blocks, so it is never in memory whole."""
+    float16 matrix is read in blocks, so it is never in memory whole, and at most `max_queries` queries are scored together, so the
+    memory of a block (queries x block float32 numbers, about 0.4 GB for 1,000) does not grow with the number of questions."""
     import numpy as np
-    matrix = np.load(matrix_path, mmap_mode="r")
     queries = vectors.shape[0]
+    if queries > max_queries:
+        parts = [dense_search(matrix_path, vectors[i:i + max_queries], k, block, start, stop, max_queries) for i in range(0, queries, max_queries)]
+        return np.concatenate([p[0] for p in parts]), np.concatenate([p[1] for p in parts])
+    matrix = np.load(matrix_path, mmap_mode="r")
     best_scores, best_rows = np.full((queries, 0), -np.inf, np.float32), np.zeros((queries, 0), np.int64)
     stop = matrix.shape[0] if stop is None else stop
     for first in range(start, stop, block):
@@ -211,8 +265,8 @@ def index_report(data):
 
 def retrieve_main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m src.main retrieve", description="Top chunks per question by MedCPT: the question or the model's "
-                                 "reasoning as the query, one pooled search or one search per source (data/processed/retrieval/<method>/<split>.jsonl); "
-                                 "free, no model call.")
+                                 "reasoning as the query, one pooled search or one search per source (data/processed/retrieval/<method>/<split>.jsonl; a search "
+                                 "from a model's reasoning is kept per model: <method>/<model>/<split>.jsonl); free, no model call.")
     ap.add_argument("--method", required=True, help="medcpt (the question, one pooled search), medcpt.rat (the reasoning, with --rationales), "
                     "medcpt.bal (the question, equal numbers from each source) or medcpt.baseline (the paper's retrieval step, with --rationales)")
     ap.add_argument("--split", default="validation", choices=SPLITS, help="validation (default) for every choice; test is searched whole, once, for the frozen retrieval setup")
@@ -232,6 +286,7 @@ def retrieve_main(argv=None):
     if (mode in (RATIONALE, BASELINE)) != (a.rationales is not None):
         raise SystemExit(f"--rationales goes with a rationale method (medcpt.{RATIONALE} or medcpt.{BASELINE}), and only with it")
     log = get_logger("retrieve")
+    model = run_model(a.rationales) if mode in (RATIONALE, BASELINE) else None            # the model whose reasoning is the query
     questions = load_questions(a.data, "medqa", a.split)[:a.limit]
     question_sha = file_sha256(os.path.join(a.data, "processed", "medqa", f"{a.split}.jsonl"))
     texts, meta = [q["question"] for q in questions], {}
@@ -259,11 +314,11 @@ def retrieve_main(argv=None):
             reranker = RERANKERS["medcpt"]()
             candidates = [[hit for hits_of_source in lists for hit in hits_of_source] for lists in pools]
             passages = load_passages(a.data, {c for cand in candidates for c, _ in cand})
-            hits, start_time = [], time.perf_counter()
-            for number, (q, cand) in enumerate(zip(questions, candidates, strict=True), 1):
-                hits.append(rerank(q["question"], cand, reranker, passages, a.k, a.batch_size))       # against the ORIGINAL question
-                if number % 100 == 0 or number == len(questions):
-                    log.info(f"{a.method}: {number}/{len(questions)} questions re-ranked in {time.perf_counter() - start_time:.0f} s")
+            checkpoint = os.path.join(search_folder(a.data, a.method, model), f"{a.split}.partial.jsonl")
+            fingerprint = hashlib.sha256(json.dumps({"method": a.method, "split": a.split, "k": a.k, "limit": a.limit, "questions": question_sha,
+                                                     "queries": file_sha256(a.rationales), "index": section["files"], "encoder": meta["query_encoder"],
+                                                     "reranker": reranker.describe()}, sort_keys=True).encode("utf-8")).hexdigest()
+            hits = rerank_all(questions, candidates, reranker, passages, a.k, a.batch_size, checkpoint, fingerprint, log)
             meta["rerank"] = {"candidates_per_question": len(candidates[0]) if candidates else 0, "reranker": reranker.describe(),
                               "query": "the original question text", "passage": "the chunk text"}
     else:
@@ -271,24 +326,29 @@ def retrieve_main(argv=None):
         hits = [[(ids[int(r)], float(s)) for r, s in zip(row, score, strict=True)] for row, score in zip(rows, scores, strict=True)]
     files = {n: f["sha256"] for n, f in section["files"].items()}
     sources = dict(Counter(i.split("-")[0] for h in hits for i, _ in h))      # chunk ids start with their source
-    out = os.path.join(a.data, "processed", "retrieval", a.method)
+    out = search_folder(a.data, a.method, model)
     write_jsonl(os.path.join(out, f"{a.split}.jsonl"),
                 [{"id": q["id"], "hits": [{"id": i, "score": round(s, 6)} for i, s in h]} for q, h in zip(questions, hits, strict=True)])
     write_json(os.path.join(out, f"{a.split}.json"),
                {"method": a.method, "split": a.split, "k": a.k, "questions": len(questions), "limit": a.limit,
                 "query": "the closed-book reply without its answer lines" if mode in (RATIONALE, BASELINE) else "the question text alone",
-                "hits_by_source": sources, "index_files": files, "question_file_sha256": question_sha, **meta})
+                "hits_by_source": sources, "index_files": files, "question_file_sha256": question_sha,
+                **({"model": model} if model else {}), **meta})
+    if mode == BASELINE and os.path.isfile(checkpoint):
+        os.remove(checkpoint)                                                   # the search is saved: the checkpoint is not needed any more
     log.info(f"{a.method}: top {a.k} for {len(questions)} {a.split} questions -> {out}; hits by source {sources}")
     return 0
 
 
-def load_hits(data, method, split, k, limit=None, results="results"):
+def load_hits(data, method, split, k, limit=None, results="results", model=None):
     """({question id: first k chunk ids}, retrieval settings) from a retrieve run, which must be current and hold the hits of every
-    question that will be asked: all of them, or (with `limit`, a check on the first N questions) at least the first N."""
-    folder = os.path.join(data, "processed", "retrieval", method)
+    question that will be asked: all of them, or (with `limit`, a check on the first N questions) at least the first N. `model` names whose
+    search to read when the search is made from a model's own reasoning (see search_folder)."""
+    folder = search_folder(data, method, model)
     hits_path, meta_path = os.path.join(folder, f"{split}.jsonl"), os.path.join(folder, f"{split}.json")
     if not (os.path.isfile(hits_path) and os.path.isfile(meta_path)):
-        raise SystemExit(f"no search results in {folder}: run python -m src.main retrieve --method {method} --split {split} first")
+        raise SystemExit(f"no search results in {folder}: run python -m src.main retrieve --method {method} --split {split} first"
+                         + (" with --rationales set to that model's no_retrieval predictions.jsonl" if model else ""))
     meta = read_json(meta_path)
     components, _ = parse_method(method)
     for c in components:

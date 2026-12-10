@@ -18,7 +18,11 @@ __pycache__/
 /data/processed/filter/*/closed/
 /data/processed/filter/*/pairs/
 /data/processed/filter/*/model/
+/data/processed/filter/*/cv/
+/data/processed/filter/*/cv_check/
 *.zip
 *.log
 # checkpoints of interrupted jobs (a finished job deletes its checkpoint)
 *.partial.jsonl
+/data/processed/filter/*/model_check/
+/data/processed/filter/*/training_check.json

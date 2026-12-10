@@ -11,9 +11,11 @@ transformers are imported only when an encoder is built, so the rest of the code
 import os
 
 MEDCPT = {"article": "ncbi/MedCPT-Article-Encoder", "query": "ncbi/MedCPT-Query-Encoder", "dim": 768,
-          "max_tokens": {"article": 512, "query": 512}}       # the authors' retriever (dmis-lab/BASELINE retriever/query_encode.py, max_length=512) cuts
+          "max_tokens": {"article": 512, "query": 512}}       # the authors' retriever (dmis-lab/RAG2 retriever/query_encode.py, max_length=512) cuts
                                                                     # every query at 512 tokens: a reasoning query is long (the model card's 64 is for short queries)
-REVISION = {"article": None, "query": None}      # the model commits, to pin from the first download (None: the latest)
+REVISION = {"article": "d05a736da4bb84ee4057b7f7999485be6ed85465", "query": None, "cross": None}
+# the model commits: "article" is the one the committed index was built with (data/processed/index/report.json, a test keeps them equal), so a rebuild
+# uses the same weights; "query" and "cross" are None (the latest) until the commits of her searches are read from a search's .json and pinned
 
 
 def revision_from_path(path):
@@ -81,14 +83,15 @@ class MedCPTCrossEncoder:
         from huggingface_hub import hf_hub_download
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
         self.torch, self.repo = torch, CROSS_ENCODER["repo"]
-        self.tokenizer = AutoTokenizer.from_pretrained(self.repo)
-        self.model = AutoModelForSequenceClassification.from_pretrained(self.repo).eval()
+        pin = {"revision": REVISION["cross"]} if REVISION["cross"] else {}
+        self.tokenizer = AutoTokenizer.from_pretrained(self.repo, **pin)
+        self.model = AutoModelForSequenceClassification.from_pretrained(self.repo, **pin).eval()
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         if self.device == "cuda":
             self.model.half()
         self.model.to(self.device)
         self.precision = "float16" if self.device == "cuda" else "float32"
-        self.revision = revision_from_path(hf_hub_download(self.repo, "config.json"))
+        self.revision = revision_from_path(hf_hub_download(self.repo, "config.json", **pin))
         self.gpu = torch.cuda.get_device_name(0) if self.device == "cuda" else None
 
     def describe(self):

@@ -1,7 +1,7 @@
 """Acceptance tests: the research requirement that the data are the base paper's MedQA (RAG², Sohn et al., NAACL 2025, Table 1).
 The processed train, validation and test splits have the paper's sizes and the fingerprints their report records; the report names
 the pinned dataset commit and raw files; every question is well formed with four options; ids are unique; no test question is
-copied into train or validation. The textbook corpus report (once committed) names the pinned raw file and the recursive chunking's limits.
+copied into train or validation. The textbook corpus report (once committed) names the pinned raw file and the sliding window's limits.
 The index report (once committed) was made by MedCPT's article encoder from exactly the committed corpus: one row per chunk."""
 import glob
 import json
@@ -95,15 +95,17 @@ def check_pipeline(data="data", results="results", quick=False):
         older = {s: i["sha256"] for s, i in index[name]["corpus"].items()} != {s: corpus_sha.get(s) for s in index[name]["corpus"]}
         add("PROBLEM" if bad or older else "ok", f"index {name}",
             f"{index[name]['rows']:,} rows" if not (bad or older) else f"{bad[0] if bad else 'made from an older corpus'}; run build-index --encoder {name} --restart")
-    for meta_path in sorted(glob.glob(os.path.join(data, "processed", "retrieval", "*", "*.json"))):
-        method, split = os.path.basename(os.path.dirname(meta_path)), os.path.basename(meta_path)[:-5]
+    retrieval = os.path.join(data, "processed", "retrieval")
+    for meta_path in sorted(glob.glob(os.path.join(retrieval, "*", "*.json")) + glob.glob(os.path.join(retrieval, "*", "*", "*.json"))):
+        relative = os.path.relpath(os.path.dirname(meta_path), retrieval).split(os.sep)         # [method] or [method, model] (a search from a model's reasoning)
+        method, split = relative[0], os.path.basename(meta_path)[:-5]
         meta = load(meta_path)
         try:
             problem = search_problem(method, meta, index, questions.get(split), results)
         except SystemExit:
             problem = "not a method of this code"
         level = "PROBLEM" if problem else "TODO" if meta["limit"] else "ok"
-        add(level, f"search {method} {split}",
+        add(level, f"search {method} {split}" + (f" ({relative[1]})" if len(relative) > 1 else ""),
             f"{problem}; run retrieve --method {method} --split {split}" if problem
             else f"only the first {meta['limit']} questions (--limit); run retrieve without --limit" if meta["limit"]
             else f"top {meta['k']} for {meta['questions']} questions")
@@ -199,17 +201,17 @@ class IndexReportTests(unittest.TestCase):
         self.assertEqual((index["encoder"]["model"], index["dim"]), ("ncbi/MedCPT-Article-Encoder", 768))
         self.assertEqual({s: c["sha256"] for s, c in index["corpus"].items()}, {s: corpus[s]["sha256"] for s in index["sources"]})
         ends = [0] + [index["row_ranges"][s][1] for s in index["sources"]]
-        self.assertEqual([index["row_ranges"][s] for s in index["sources"]], [[a, b] for a, b in zip(ends, ends[1:])])
-        self.assertEqual([b - a for a, b in zip(ends, ends[1:])], [corpus[s]["chunks"] for s in index["sources"]])
+        self.assertEqual([index["row_ranges"][s] for s in index["sources"]], [[a, b] for a, b in zip(ends, ends[1:], strict=False)])
+        self.assertEqual([b - a for a, b in zip(ends, ends[1:], strict=False)], [corpus[s]["chunks"] for s in index["sources"]])
         self.assertEqual(index["rows"], ends[-1])
 
 
 class FrozenConfigurationTests(unittest.TestCase):
-    def test_every_frozen_closed_book_configuration_is_still_the_one_the_code_and_files_make(self):
+    def test_every_frozen_no_retrieval_configuration_is_still_the_one_the_code_and_files_make(self):
         path = ROOT / "results" / "final_protocol.json"
         if not path.exists():
             self.skipTest("results/final_protocol.json is not there: nothing is frozen")
-        frozen = [r for r in json.loads(path.read_text(encoding="utf-8"))["runs"] if r["system"] == "closed"]
+        frozen = [r for r in json.loads(path.read_text(encoding="utf-8"))["runs"] if r["system"] == "no_retrieval"]
         if not frozen:
             self.skipTest("nothing is frozen yet (the restart of 2026-12-07 reset results/final_protocol.json)")
         for run in frozen:
@@ -218,7 +220,7 @@ class FrozenConfigurationTests(unittest.TestCase):
                 here = os.getcwd()
                 os.chdir(ROOT)                                      # the fingerprint holds the data folder as typed: the default, "data"
                 try:
-                    with self.assertLogs("closed", "INFO") as logs:
+                    with self.assertLogs("no_retrieval", "INFO") as logs:
                         no_retrieval.no_retrieval_main(["--model", run["model"], "--split", run["split"], "--dry-run"])
                 finally:
                     os.chdir(here)

@@ -1,0 +1,102 @@
+{
+  "settings": {
+    "base": "google/flan-t5-base",
+    "folds": 5,
+    "epochs": 3,
+    "lr": 0.0001,
+    "optimizer": "adamw",
+    "micro_batch": 2,
+    "accumulate": 8,
+    "seed": 0,
+    "pairs": 1189,
+    "labels_sha256": "2a344a0136b5bee380df5d38631dcc3b78327022f7ad52148dacd3579ecfc75b"
+  },
+  "folds": [
+    {
+      "fold": 0,
+      "pairs": 209,
+      "auc": 0.4894346356123216,
+      "seconds": 4330.5,
+      "auc_per_epoch": [
+        0.4829,
+        0.4786,
+        0.4895
+      ]
+    },
+    {
+      "fold": 1,
+      "pairs": 264,
+      "auc": 0.520002388344877,
+      "seconds": 4522.1,
+      "auc_per_epoch": [
+        0.4782,
+        0.4691,
+        0.52
+      ]
+    },
+    {
+      "fold": 2,
+      "pairs": 217,
+      "auc": 0.4678107606679035,
+      "seconds": 3455.2,
+      "auc_per_epoch": [
+        0.4651,
+        0.4518,
+        0.4678
+      ]
+    },
+    {
+      "fold": 3,
+      "pairs": 244,
+      "auc": 0.4687847222222222,
+      "seconds": 4372.3,
+      "auc_per_epoch": [
+        0.4748,
+        0.4408,
+        0.4688
+      ]
+    },
+    {
+      "fold": 4,
+      "pairs": 255,
+      "auc": 0.49460548550630445,
+      "seconds": 3465.7,
+      "auc_per_epoch": [
+        0.4164,
+        0.4556,
+        0.4946
+      ]
+    }
+  ],
+  "out_of_fold": {
+    "feature": "fine-tuned google/flan-t5-base, 5-fold out-of-fold",
+    "auc": 0.5036,
+    "ci95": [
+      0.462,
+      0.543
+    ],
+    "reading": "interval includes 0.5: no signal shown"
+  },
+  "mean_of_fold_aucs": 0.48812759847072573,
+  "untrained_reference_from_check_json": [
+    {
+      "feature": "zero-shot google/flan-t5-base (no training): P(yes)",
+      "auc": 0.5166,
+      "ci95": [
+        0.4753,
+        0.5571
+      ],
+      "reading": "interval includes 0.5: no signal shown"
+    },
+    {
+      "feature": "zero-shot google/flan-t5-large (no training): P(yes)",
+      "auc": 0.5516,
+      "ci95": [
+        0.5143,
+        0.5902
+      ],
+      "reading": "above 0.5"
+    }
+  ],
+  "note": "AUC of P(helpful) against the labels; every pair scored by a model that never saw its question; the epoch count was fixed beforehand; the interval draws questions again (as in filter-check)"
+}
