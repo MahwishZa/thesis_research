@@ -1,0 +1,102 @@
+{
+  "run": {
+    "system": "proposed",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/evaluation/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "llama-3.1-8b-instruct",
+    "model_settings": {
+      "id": "meta-llama/llama-3.1-8b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "deepinfra/fp8"
+      ]
+    },
+    "prompt": "rag_baseline_v1",
+    "prompt_sha256": "b81075752b273ed7404f0339d83186e393bc9fb63e20eadda213bfb0c1afbd8c",
+    "retrieval": {
+      "method": "hybrid.baseline+filter",
+      "k": 4,
+      "hits_sha256": "435990dbd97c69aaf5ddf36ba7d09a514422210ea897566536e645a3f5a786a4",
+      "index_files": {
+        "medcpt/embeddings.npy": "6e8a29f883236a9af477816fb4e4b7cf31a7b6886bf188d7996a4425c45431fa",
+        "medcpt/ids.txt": "b0b265da674118dd0a82467d41453f5f32152ace1306ef023df18f5655604cd7",
+        "bge/embeddings.npy": "9b1091aa30e3d24c5d80d60432c1e955dadd1a5d11c44d98d971edbd81ca0ff1",
+        "bge/ids.txt": "b0b265da674118dd0a82467d41453f5f32152ace1306ef023df18f5655604cd7"
+      },
+      "selection": "k per source, pooled, re-ranked, k kept"
+    }
+  },
+  "status": "complete",
+  "partial_run": false,
+  "answer_rule": "standard",
+  "questions": 1272,
+  "answered": 1272,
+  "correct": 901,
+  "accuracy": 0.708333,
+  "accuracy_95ci_wilson": [
+    0.682757,
+    0.732655
+  ],
+  "readable_answers": 1254,
+  "invalid_answers": 18,
+  "refusals": 0,
+  "truncated": 18,
+  "letters_chosen": {
+    "A": 327,
+    "B": 332,
+    "C": 319,
+    "D": 276
+  },
+  "letters_true": {
+    "A": 330,
+    "B": 316,
+    "C": 352,
+    "D": 274
+  },
+  "majority_letter_accuracy": 0.27673,
+  "passages_per_question": 3.988,
+  "questions_without_passages": 1,
+  "tokens_in": 1277664,
+  "tokens_out": 503370,
+  "mean_seconds": 5.07,
+  "median_tokens": 1373.0,
+  "mean_tokens": 1400.2,
+  "median_seconds": 4.5,
+  "by_exam_step": {
+    "step1": {
+      "questions": 701,
+      "correct": 510,
+      "accuracy": 0.727532,
+      "accuracy_95ci_wilson": [
+        0.6934,
+        0.759184
+      ]
+    },
+    "step2&3": {
+      "questions": 571,
+      "correct": 391,
+      "accuracy": 0.684764,
+      "accuracy_95ci_wilson": [
+        0.645528,
+        0.72153
+      ]
+    }
+  },
+  "answer_similarity": {
+    "generated_answer": "the text of the option the model chose: the supervisor's model writes its answer as free text after 'Final Answer:', these runs end with a letter, so the generated answer is that option's text; an unreadable answer is an empty text (similarity 0, wrong)",
+    "jaccard_tokens": {
+      "median": 1.0,
+      "mean": 0.737942,
+      "accuracy_by_selection": 0.705975
+    },
+    "jaro_winkler": {
+      "median": 1.0,
+      "mean": 0.868925,
+      "accuracy_by_selection": 0.708333
+    }
+  }
+}

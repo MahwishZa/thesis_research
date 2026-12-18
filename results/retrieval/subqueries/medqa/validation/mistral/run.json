@@ -1,0 +1,28 @@
+{
+  "settings": {
+    "system": "subqueries",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/evaluation/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "mistral-small-3.2-24b-instruct",
+    "model_settings": {
+      "id": "mistralai/mistral-small-3.2-24b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "deepinfra/fp8/flex"
+      ]
+    },
+    "prompt": "stepdown_v2_cardio",
+    "prompt_sha256": "6d7e2088f55a0f24d0701746553f56014c54acd8a642a4d8d114b3d80e3337fe",
+    "n_subqueries": 6
+  },
+  "status": "complete",
+  "answered": 1272,
+  "of": 1272,
+  "config_sha256": "3c15667858261d3574c293e31872d6a8d40996f76134bad11be4bef79842439c",
+  "code_commit": "13e3932253bd0925dea41df5c8ee8c32994af841+changes",
+  "answer_rule_at_run": "custom"
+}
