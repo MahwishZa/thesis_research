@@ -1,0 +1,126 @@
+{
+  "status": "DRAFT, written 2026-12-07 for the restart; EXPLORATION PHASE since 2026-12-14 (the researcher: any architecture, dataset, model or configuration may be tried, and not every experiment enters the thesis); awaiting the supervisor's approval (the study uses MedQA only since 2026-12-19: the cardiovascular subset was removed at her instruction; the filters are MedQA-trained); frozen before the first test run. The results are in results/README.md.",
+  "research_focus": "improving the accuracy of medical question answering by reducing retrieval-induced hallucinations (the researcher, 2026-12-07)",
+  "base_paper": "Sohn et al., RAG2: Rationale-Guided Retrieval Augmented Generation for Medical Question Answering, NAACL 2025",
+  "data": {
+    "dataset": "MedQA-US, 4 options (Jin et al. 2021), Hugging Face awinml/medqa at commit afdb980b6273; the base paper's splits; the study's only evaluation set since 2026-12-19",
+    "train": "10,178 questions: format checks and the training data of the RAG2 filter only; never used to evaluate",
+    "validation": "1,272 questions: every choice (prompt layout, number of passages, method variants)",
+    "test": "1,273 questions: final evaluation only, once per frozen configuration; locked in code by results/final_protocol.json (nothing is frozen yet)",
+    "removed_dataset": "the supervisor's cardiovascular subset (cardio, 5 options, train 1,841 / validation 201 / test 227) was used on validation from 2026-12-16 and removed with all its results on 2026-12-19 (her instruction, after MedQA was kept as the more precise set; the reason is in .claude/decisions.md). MMLU-Med (the base paper's third set) and MedMCQA are not used.",
+    "filter_training": "MedQA train questions only (the existing filters, one per answering model)"
+  },
+  "experiments": {
+    "no_retrieval": "the model answers from its own knowledge; its saved reply is also the rationale used by RAG²",
+    "standard": "the question is the search text; one pooled search over the whole library; the top k = 1 passage goes into the prompt, as the base paper's plain MedCPT baseline (Table 2: MedCPT k = 1; Tables 3 and 4 also use k = 1) (the researcher, 2026-12-10: \"do the experiments similar to no retrieval and the standard RAG only have k = 1? If so, correct the code and results accordingly\"); the standard RAG is run at k = 1 only, so the standard RAG has no k to choose; the earlier standard RAG runs at k = 3, 5 and 10 were removed from the repository and its history on 2026-12-10; no retrieval has no k; GPT-4o-mini standard RAG at k = 1 is done and stays on hold otherwise (the supervisor, 2026-12-09)",
+    "baseline": "the whole method (search medcpt.baseline+filter): the model's own reply (without its answer line) is the query of the WHOLE retrieval step: it searches every source on its own, and the MedCPT cross-encoder re-ranks the pooled candidates against the same rationale; the trained Flan-T5 filter reads each kept snippet with the initial query and keeps the helpful ones; the answer prompt holds those snippets and the initial query. This is the paper's Figure 1 (the initial query is drawn only into the filter and answer prompts), Section 3.3 ('we search for document snippets solely using the rationale, excluding the initial query') and the authors' code (retriever/main.py gives the rationale file to the query encoder and to rerank.py); the caption's 'cross-encoding the initial query' had been read as the question, a misreading corrected on 2026-12-15 by the researcher: the two runs made with it were deleted on 2026-12-17 and its searches were set aside; the correct search was named medcpt.authors for a day and is now medcpt.baseline (renamed once with a one-off command that was removed afterwards). RAG2 variants without one step (medcpt.baseline = the paper's 'RAG2 w/o filter', medcpt.rat, medcpt.bal) are accepted by the baseline command as ablations",
+    "proposed": "RAG² plus one change per design, each one part of the method name so that a run says what it used: design 1 hybrid fusion (MedCPT and BGE-small fused inside each source, hybrid.baseline; the main candidate, the final design is her supervisor's decision), design 2 Step-Down sub-queries (medcpt.stepdownpool), design 6 adaptive k (--tau), design 7 the merge of hybrid fusion and Step-Down (hybrid.stepdownpool); on the MedQA validation questions hybrid and the merge were run at all six k; the results and the designs' definitions are in results/README.md"
+  },
+  "same_for_all_experiments": [
+    "the question files and splits (their SHA-256 is recorded in every run)",
+    "the model, its pinned host and precision, temperature 0, seed 0, the output limit",
+    "the question and option layout and the base prompt wording with its last-line request 'Answer: <letter>'",
+    "the answer-reading rule (src/runner.py, STUDY_RULE), frozen before any run and not changed afterwards",
+    "the metric and the tests; all choices on validation; test run once per frozen configuration",
+    "for the standard RAG, RAG² and the proposed method: the library files, the MedCPT retriever, the passages template (the standard RAG uses k = 1; RAG² and the proposed method choose k on validation from the paper's grid 1, 2, 4, 8, 16, 32)"
+  ],
+  "may_differ_by_design": [
+    "whether passages are used (none for no retrieval)",
+    "the search text (question in the standard RAG, the model's reasoning in RAG²)",
+    "how passages are chosen (pooled search in the standard RAG; balanced search, re-ranking and filter in RAG²)",
+    "the number of passages (the standard RAG: 1; RAG² and the proposed method: k from the paper's grid, and RAG² may pass fewer after the filter: the average number per question is reported beside every result)",
+    "the extra steps of the proposed method"
+  ],
+  "models": {
+    "llama-3.1-8b-instruct": {
+      "role": "first model; development of every choice (the paper's Llama-3-8B-Instruct is no longer hosted: a reported deviation)"
+    },
+    "mistral-small-3.2-24b-instruct": {
+      "role": "second model; a larger open model"
+    },
+    "gpt-4o-mini-2024-07-18": {
+      "role": "third and last model; the small GPT-4o-family model as a cheaper stand-in for the paper's GPT-4o (a reported deviation)"
+    }
+  },
+  "order_of_models": "Llama-3.1-8B, then Mistral Small 3.2, lastly GPT-4o-mini; each model gets all its comparisons before the next starts",
+  "decoding": {
+    "temperature": 0.0,
+    "seed": 0,
+    "max_tokens": 2048,
+    "note": "greedy, one host pinned per model with no fallback; the paper states no output limit (its Appendix A.3 gives only greedy decoding, temperature 0, vLLM and notes that some variability persists), so 2,048 is the researcher's choice; the share of answers cut off is reported beside every result"
+  },
+  "prompts": {
+    "no_retrieval": {
+      "name": "rag2_cot_v1",
+      "sha256": "bca93235d60ec6533639f29b1acf015e20ddffde4a3c7e4c645845e0706d075c",
+      "text": "the base paper's chain-of-thought prompt (Section 3.3) word for word, the question and its options in place of [initial_query], plus one line asking for a last line 'Answer: <letter>'"
+    },
+    "passages_template": {
+      "name": "rag_baseline_v1",
+      "sha256": "b81075752b273ed7404f0339d83186e393bc9fb63e20eadda213bfb0c1afbd8c",
+      "text": "the closed-book prompt with one block 'Here are some retrieved documents; they may or may not be relevant:' listing the passages as [1], [2], ... before 'Here is the question:'; the same template for the standard RAG, RAG² and the proposed method (the paper gives no RAG answer prompt)"
+    }
+  },
+  "format_check": {
+    "purpose": "show that every model ends its reply in a way the one answer rule can read, before the rule and prompts are frozen",
+    "sample": "the first 100 train questions per model, written to a scratch folder outside results/",
+    "pass_rule_fixed_before_any_answer_is_seen": "per model at most 1 unreadable answer and at most 2 answers cut off among the 100; a failure is diagnosed by program (the shape of each reply's last line); the answer rule is not changed, the instruction line only if a model needs it, and the check is repeated",
+    "second_check": "once for the passages template after the index exists, with the same sample and rule"
+  },
+  "library": {
+    "sources": "18 textbooks, clinical practice guidelines (Self-BioRAG CPG_128, whole), PubMed abstracts (20 baseline files spread over the 2026 baseline), PMC full texts (about 12,000 open-access article versions spread over the accession numbers)",
+    "chunking": "the paper's sliding window: 128 words, step 96 (overlap 32); guideline chunks as published",
+    "counts_and_fingerprints": "data/processed/corpus/report.json (committed once built); about 1.9% of the paper's 116.7 million chunks: a reported deviation",
+    "leakage_check": "check-leakage is run again on this library before any experiment"
+  },
+  "retrieval": {
+    "retriever": "MedCPT (article encoder, query encoder at 512 tokens as the authors' code, cross-encoder), exact inner-product search; no other retriever is searched for",
+    "k_candidates": [
+      1,
+      2,
+      4,
+      8,
+      16,
+      32
+    ],
+    "choice": "FOLLOWING THE BASE PAPER (the researcher, 2026-12-08 and 2026-12-10): The standard RAG, the plain-retrieval baseline, is run at k = 1 only, as the paper reports its MedCPT baseline (Table 2); RAG2 and the proposed method choose their k on validation from the paper's grid, read from its Figure 3 on 2026-12-10: k = 1, 2, 4, 8, 16 and 32 (the paper chooses the k of RAG2 and MedRAG on validation; approved by the researcher on 2026-12-10); ties keep the smaller k. Comparison: RAG² and the proposed method are compared with the standard RAG at k = 1 (the paper's baseline) and with no retrieval"
+  },
+  "metrics": {
+    "primary": "accuracy with Wilson's 95% score interval (Wilson 1927); the majority-letter accuracy is reported beside it",
+    "comparisons": "McNemar's exact test on paired runs (McNemar 1947); Holm's correction over the comparisons of one family (Holm 1979); the families are written down before the runs",
+    "reported_beside_every_result": [
+      "readable answers",
+      "answers cut off at the output limit",
+      "refusals",
+      "tokens",
+      "average passages per question",
+      "questions fixed and questions broken by the passages (against no retrieval)"
+    ]
+  },
+  "decision_rule": "k is chosen per model on validation (the highest accuracy, the smaller k on a tie); systems are judged by estimates with 95% intervals, McNemar's exact test and Holm's correction, and a positive difference that is not significant is reported as that; a tie between systems goes to the simpler one; no pass/fail gates (the researcher, 2026-12-17: a gain of 1 to 2 points is a good sign for this setup); every run is reported",
+  "minimum_detectable_effect": "about 3 to 4 percentage points on 1,272 or 1,273 paired questions (80% power, two-sided alpha 0.05, McNemar's exact test); the share of discordant pairs, measured on the corrected RAG² runs against no retrieval at k = 32 (validation, 2026-12-15), is 12.2% for Mistral and 23.4% for Llama, which gives 2.9 and 3.9 points (the first RAG² runs gave 13.1% and 20.7%, that is 3.0 and 3.7 points; the plan assumed 15%: 3.2 points; computed by the exact binomial power of the test); about 2 points with MedQA test and MMLU-Med together (not recomputed)",
+  "randomness": "greedy decoding, seed 0, pinned host; identical prompts still give different answers in separate runs (measured 2026-12-17 on 776 and 734 question pairs: the correctness changes for 3.6% of the answers of Llama and 6.9% of Mistral, see results/README.md section 4); stopped runs resume and a completed run asked again is left as it is",
+  "test_policy": "the test configurations are listed in results/final_protocol.json after validation and after the supervisor agrees; a run whose fingerprint is not listed is refused; the earlier version of the study was run on this test split and discarded, and the thesis states this",
+  "deviations_from_the_paper": [
+    "Llama-3.1-8B-Instruct instead of Llama-3-8B-Instruct; Mistral Small 3.2 and GPT-4o-mini instead of Meerkat-7B and GPT-4o",
+    "fp8 hosted models through OpenRouter instead of vLLM in full precision (precision in the paper not stated)",
+    "a library of about 1.9% of the paper's size; PubMed and PMC are spread samples",
+    "the filter is trained by the researcher as in the paper, but smaller: Flan-T5-base instead of the paper's Flan-T5-large, on her laptop's 4 GB GPU (learning rate 1e-4 instead of 3e-5, batch 16 as a micro-batch of 2 with 8 accumulation steps, at most 8 epochs instead of 40, 512 tokens; the settings of each filter are in its training.json, and the code's defaults are the paper's) on labels made with the study's own LLM calls from the paper's retrieval (reasoning query, balanced search, re-ranking) on MedQA train questions only (the paper also uses MedMCQA; the paper's filter checkpoint is not available); an untrained filter is NOT used (the supervisor's decision, 2026-12-09); deviations: the labelled pool is smaller (4,000 questions per model, 12,000 pairs, of which 4,821 for Llama and 4,164 for Mistral are usable, against at least 23,600 pairs in the authors' pool), training stops early when the held-out AUC has not improved for 3 epochs and keeps the best epoch (Llama's filter ran 5 epochs and kept epoch 2, Mistral's ran 4 and kept epoch 1), the labels are the words yes and no instead of two new tokens, the labelling host is CoreWeave for Llama (the only Llama host with log-probabilities) and Parasail for Mistral; the filter decides as the authors do (argmax of the two label tokens, P(helpful) > 0.5; classifier README) since 2026-12-14; until then a cut-off tuned on held-out train pairs was used (0.716 Llama, 0.671 Mistral), which kept 43.6% of Mistral's passages against 99.99% at 0.5; the filter labels compare the perplexity of two DIFFERENT generated replies (closed-book and with the passage), while the paper's formula (Eq. 3-4) scores the SAME sequence with and without the passage (found 2026-12-14; the paper's prose, 'differences in perplexity between rationales with and without retrieved documents', can be read as ours, its equation cannot; a fix to the equation's reading needs the log-probabilities of a text the model is GIVEN, which OpenRouter cannot return for these models (probed on 2026-12-14: it forwards no echo and no logprobs; the probe command was removed on 2026-12-15, see the research log); the host's own API or a rented GPU would)",
+    "RAG² and the proposed method use the paper's grid k = 1, 2, 4, 8, 16, 32 and the standard RAG uses k = 1; for RAG² each model has ONE saved search made with --k 32 that keeps the whole re-ranked pool (4 x 32 candidates, each with its rank in its own source's search), and the hits at each k are chosen from it as the authors' code does (k per source, pooled, re-ranked, k kept; since 2026-12-14); until then every k took the first k of the 4 x 32 pool, which is the same only at k = 32; the earlier Llama RAG² runs (a pool of 4 x 10 hits) and the standard RAG runs at k = 3, 5 and 10 were removed from the repository and its history on 2026-12-10",
+    "output limit 2,048 tokens, prompts for the passages and the answer-reading rule are the researcher's (the paper gives none)",
+    "the filter's training differs from the authors' script (classifier/run_classifier.py, checked 2026-12-14): constant learning rate where theirs decays linearly to zero, an early stop with the best epoch kept where theirs trains a fixed 40 epochs, one truncated 512-token window where theirs also trains on the overlapping windows (stride 128) of a longer input, options one per line where theirs are inline (A) ... B) ...), and the words yes and no for their two new tokens",
+    "the filter labels of 2026-12-09 (Llama) and 2026-12-13 (Mistral) were made from train searches re-ranked against the question (the superseded reading); RAG2's own labels would come from its rationale-guided retrieval (medcpt.baseline since 2026-12-15), so the labelled passages differ somewhat from the ones the paper's pipeline would label"
+  ],
+  "information_missing_in_the_paper_and_its_code": [
+    "the closed-book prompt and the RAG answer prompt",
+    "the answer-extraction rule",
+    "the output-token limit",
+    "whether the rationale query keeps the model's answer line (here it is removed)",
+    "the size of the paper's candidate pool: the released code's default searches PubMed as one group (a pool of 4 x k), while its README says the paper searched four PubMed groups of 10, 10, 10 and 8 of 38 embedding files (7 x k); we use k per source, as the code's default and the paper's 'equal number from each corpus'"
+  ],
+  "budget": {
+    "openrouter_usd": "under 10 in all (the researcher, 2026-12-07); about 14.3 raw were spent by 2026-12-17, above it (the researcher decides how to go on); the 74 answer runs now in results/ account for about 4.6 of it (their token counts at the listed prices, 2026-12-17), the rest is the filter labels, format checks and the runs deleted since",
+    "rule": "every paid run is estimated with a 1.5 margin and approved by the researcher before it starts"
+  },
+  "reporting": "every run is recorded in results/experiments.jsonl and reported, including stopped and unfavourable ones; the discarded earlier version of the study (it used the test split) is recorded in .claude/decisions.md (its result files were removed from the repository on 2026-12-10)"
+}
