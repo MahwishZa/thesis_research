@@ -1,0 +1,36 @@
+# Python leftovers, the virtual environment and the lint cache
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.venv/
+
+# API keys (also .env.txt and the like, which Windows editors create by mistake)
+.env
+.env.*
+
+# Raw downloads in data/raw/ (checked by their SHA-256; the processed question files are committed), the corpus chunks (rebuilt by
+# build-corpus and checked by data/processed/corpus/report.json), the index files (rebuilt by build-index and checked by
+# data/processed/index/report.json), zip files and logs
+/data/raw/
+/data/processed/corpus/*.jsonl
+/data/processed/index/*/
+/data/processed/clusters/
+/data/processed/retrieval/
+/data/processed/filter/*/closed_book/
+/data/processed/filter/*/with_passage/
+/data/processed/filter/*/weights/
+/data/processed/filter/*/crossval/
+/data/processed/filter/*/crossval_check/
+*.zip
+*.log
+# checkpoints of interrupted jobs (a finished job deletes its checkpoint)
+*.partial.jsonl
+/data/processed/filter/*/weights_check/
+# the newest epoch of a filter training under way (deleted when the training ends)
+/data/processed/filter/*/weights_last/
+# the probabilities of every pair a filter has judged (rebuilt by filter-apply)
+/data/processed/filter/*/judged-*.jsonl
+/data/processed/filter/*/training_check.json
+
+# the lock of a running run folder (src/runner.py)
+.run.lock
