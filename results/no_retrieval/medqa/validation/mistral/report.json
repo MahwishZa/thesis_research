@@ -1,0 +1,90 @@
+{
+  "run": {
+    "system": "no_retrieval",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/evaluation/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "mistral-small-3.2-24b-instruct",
+    "model_settings": {
+      "id": "mistralai/mistral-small-3.2-24b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "deepinfra/fp8/flex"
+      ]
+    },
+    "prompt": "rag2_cot_v1",
+    "prompt_sha256": "bca93235d60ec6533639f29b1acf015e20ddffde4a3c7e4c645845e0706d075c"
+  },
+  "status": "complete",
+  "partial_run": false,
+  "answer_rule": "standard",
+  "questions": 1272,
+  "answered": 1272,
+  "correct": 1035,
+  "accuracy": 0.813679,
+  "accuracy_95ci_wilson": [
+    0.791349,
+    0.834121
+  ],
+  "readable_answers": 1271,
+  "invalid_answers": 1,
+  "refusals": 0,
+  "truncated": 1,
+  "letters_chosen": {
+    "A": 338,
+    "B": 311,
+    "C": 352,
+    "D": 270
+  },
+  "letters_true": {
+    "A": 330,
+    "B": 316,
+    "C": 352,
+    "D": 274
+  },
+  "majority_letter_accuracy": 0.27673,
+  "passages_per_question": null,
+  "questions_without_passages": null,
+  "tokens_in": 342292,
+  "tokens_out": 639675,
+  "mean_seconds": 11.72,
+  "median_tokens": 759.5,
+  "mean_tokens": 772.0,
+  "median_seconds": 10.86,
+  "by_exam_step": {
+    "step1": {
+      "questions": 701,
+      "correct": 586,
+      "accuracy": 0.835949,
+      "accuracy_95ci_wilson": [
+        0.806717,
+        0.861518
+      ]
+    },
+    "step2&3": {
+      "questions": 571,
+      "correct": 449,
+      "accuracy": 0.78634,
+      "accuracy_95ci_wilson": [
+        0.750864,
+        0.817988
+      ]
+    }
+  },
+  "answer_similarity": {
+    "generated_answer": "the text of the option the model chose: the supervisor's model writes its answer as free text after 'Final Answer:', these runs end with a letter, so the generated answer is that option's text; an unreadable answer is an empty text (similarity 0, wrong)",
+    "jaccard_tokens": {
+      "median": 1.0,
+      "mean": 0.833189,
+      "accuracy_by_selection": 0.810535
+    },
+    "jaro_winkler": {
+      "median": 1.0,
+      "mean": 0.922033,
+      "accuracy_by_selection": 0.813679
+    }
+  }
+}

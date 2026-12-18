@@ -1,0 +1,90 @@
+{
+  "run": {
+    "system": "no_retrieval",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/evaluation/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "gpt-4o-mini-2024-07-18",
+    "model_settings": {
+      "id": "openai/gpt-4o-mini-2024-07-18",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "openai"
+      ]
+    },
+    "prompt": "rag2_cot_v1",
+    "prompt_sha256": "bca93235d60ec6533639f29b1acf015e20ddffde4a3c7e4c645845e0706d075c"
+  },
+  "status": "complete",
+  "partial_run": false,
+  "answer_rule": "standard",
+  "questions": 1272,
+  "answered": 1272,
+  "correct": 1038,
+  "accuracy": 0.816038,
+  "accuracy_95ci_wilson": [
+    0.793805,
+    0.836368
+  ],
+  "readable_answers": 1272,
+  "invalid_answers": 0,
+  "refusals": 0,
+  "truncated": 0,
+  "letters_chosen": {
+    "A": 302,
+    "B": 319,
+    "C": 361,
+    "D": 290
+  },
+  "letters_true": {
+    "A": 330,
+    "B": 316,
+    "C": 352,
+    "D": 274
+  },
+  "majority_letter_accuracy": 0.27673,
+  "passages_per_question": null,
+  "questions_without_passages": null,
+  "tokens_in": 338459,
+  "tokens_out": 493282,
+  "mean_seconds": 5.45,
+  "median_tokens": 644.0,
+  "mean_tokens": 653.9,
+  "median_seconds": 5.28,
+  "by_exam_step": {
+    "step1": {
+      "questions": 701,
+      "correct": 585,
+      "accuracy": 0.834522,
+      "accuracy_95ci_wilson": [
+        0.805204,
+        0.860194
+      ]
+    },
+    "step2&3": {
+      "questions": 571,
+      "correct": 453,
+      "accuracy": 0.793345,
+      "accuracy_95ci_wilson": [
+        0.758227,
+        0.824543
+      ]
+    }
+  },
+  "answer_similarity": {
+    "generated_answer": "the text of the option the model chose: the supervisor's model writes its answer as free text after 'Final Answer:', these runs end with a letter, so the generated answer is that option's text; an unreadable answer is an empty text (similarity 0, wrong)",
+    "jaccard_tokens": {
+      "median": 1.0,
+      "mean": 0.83124,
+      "accuracy_by_selection": 0.812107
+    },
+    "jaro_winkler": {
+      "median": 1.0,
+      "mean": 0.922287,
+      "accuracy_by_selection": 0.816038
+    }
+  }
+}
