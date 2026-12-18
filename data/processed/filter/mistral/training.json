@@ -1,0 +1,85 @@
+{
+  "model": "mistral",
+  "base": "google/flan-t5-base",
+  "epochs": 8,
+  "patience": 3,
+  "epochs_done": 4,
+  "complete": true,
+  "stopped_early": true,
+  "lr": 0.0001,
+  "optimizer": "adamw",
+  "batch": 16,
+  "seed": 0,
+  "train_pairs": 3758,
+  "held_out_pairs": 406,
+  "helpful_in_train": 2632,
+  "labels_sha256": "7dd2a749a971151fc1a51aac6cfc54054992e59c05ce32c93bb63310072c461b",
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.3652,
+      "seconds": 4130.0,
+      "pairs_per_second": 0.91,
+      "held_out": {
+        "examples": 406,
+        "accuracy": 0.7266,
+        "recall_helpful": 1.0,
+        "recall_not_helpful": 0.0,
+        "recall": 0.5,
+        "auc": 0.5521,
+        "predicted_helpful": 406
+      }
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.3111,
+      "seconds": 4267.3,
+      "pairs_per_second": 0.88,
+      "held_out": {
+        "examples": 406,
+        "accuracy": 0.7241,
+        "recall_helpful": 0.9966,
+        "recall_not_helpful": 0.0,
+        "recall": 0.4983,
+        "auc": 0.5404,
+        "predicted_helpful": 405
+      }
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.3046,
+      "seconds": 4313.5,
+      "pairs_per_second": 0.87,
+      "held_out": {
+        "examples": 406,
+        "accuracy": 0.665,
+        "recall_helpful": 0.878,
+        "recall_not_helpful": 0.0991,
+        "recall": 0.4885,
+        "auc": 0.5052,
+        "predicted_helpful": 359
+      }
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.2878,
+      "seconds": 4311.5,
+      "pairs_per_second": 0.87,
+      "held_out": {
+        "examples": 406,
+        "accuracy": 0.7094,
+        "recall_helpful": 0.9559,
+        "recall_not_helpful": 0.0541,
+        "recall": 0.505,
+        "auc": 0.5073,
+        "predicted_helpful": 387
+      }
+    }
+  ],
+  "kept_epoch": 1,
+  "kept_held_out_score": 0.5521,
+  "threshold": 0.6714791921963161,
+  "held_out_recall_at_threshold": 0.5671,
+  "weights_sha256": "616e263da0ec1573b73576ad06d6185fb8bab476d996f4a7b706e6a7a6b0b939",
+  "note": "the epoch with the best held-out AUC is kept (recall if there is no AUC); the cut-off is the one with the best held-out recall (0.5 when the held-out pairs hold one kind only); the held-out pairs are train questions never trained on"
+}

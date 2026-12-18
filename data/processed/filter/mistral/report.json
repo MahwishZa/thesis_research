@@ -1,0 +1,67 @@
+{
+  "model": "mistral-small-3.2-24b-instruct",
+  "method": "medcpt.baseline",
+  "questions": 4000,
+  "per_question": 3,
+  "correctness_only": false,
+  "closed_settings": {
+    "dataset": "medqa",
+    "split": "train",
+    "questions": "data/processed/evaluation/medqa/train.jsonl",
+    "questions_sha256": "af4af324498f2851fba656928a74f37b90aa9decacc70fd239e0ce459e76b0e9",
+    "model": "mistral-small-3.2-24b-instruct",
+    "model_settings": {
+      "id": "mistralai/mistral-small-3.2-24b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "parasail/bf16"
+      ]
+    },
+    "logprobs": true,
+    "system": "filter_labels_closed",
+    "prompt": "rag2_cot_v1",
+    "prompt_sha256": "bca93235d60ec6533639f29b1acf015e20ddffde4a3c7e4c645845e0706d075c"
+  },
+  "pair_settings": {
+    "dataset": "medqa",
+    "split": "train",
+    "questions": "data/processed/evaluation/medqa/train.jsonl",
+    "questions_sha256": "af4af324498f2851fba656928a74f37b90aa9decacc70fd239e0ce459e76b0e9",
+    "model": "mistral-small-3.2-24b-instruct",
+    "model_settings": {
+      "id": "mistralai/mistral-small-3.2-24b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "parasail/bf16"
+      ]
+    },
+    "logprobs": true,
+    "system": "filter_labels_pairs",
+    "prompt": "rag_baseline_v1",
+    "prompt_sha256": "b81075752b273ed7404f0339d83186e393bc9fb63e20eadda213bfb0c1afbd8c",
+    "retrieval": {
+      "method": "medcpt.baseline",
+      "k": 3,
+      "index_files": {
+        "embeddings.npy": "6e8a29f883236a9af477816fb4e4b7cf31a7b6886bf188d7996a4425c45431fa",
+        "ids.txt": "b0b265da674118dd0a82467d41453f5f32152ace1306ef023df18f5655604cd7"
+      }
+    },
+    "per_question": 3
+  },
+  "pairs": 12000,
+  "labels": {
+    "helpful": 2927,
+    "not_helpful": 1237,
+    "discard": 7836
+  },
+  "tau": 0.019928,
+  "top_share": 0.25,
+  "pairs_with_perplexity": 12000,
+  "closed_book_accuracy": 0.8103,
+  "with_passage_accuracy": 0.8063
+}
