@@ -177,6 +177,17 @@ For the questions with short options (788 of 1,272), the right option is named (
 | MedQA, Llama, hybrid k = 32 | 788 | 489 (62.1%) | 489 (62.1%) | 541 (68.7%) | 299 | 0 | 52 (25 / 27) | 247 (162 / 85) |
 | MedQA, Mistral, hybrid k = 32 | 788 | 497 (63.1%) | 497 (63.1%) | 563 (71.4%) | 291 | 0 | 66 (51 / 15) | 225 (189 / 36) |
 
+Which source names the right option (laptop runs of `evidence-funnel`, 2026-12-19, RAG² k = 16, 788 checkable questions; the saved pool holds 32 candidates per source for every question, 25,216 per source):
+
+| Source | Llama: candidates naming it | Llama: questions it names it for | Llama: only this source | Mistral: candidates naming it | Mistral: questions it names it for | Mistral: only this source |
+|---|---|---|---|---|---|---|
+| Textbooks | 9.42% | 429 (54.4%) | 46 (5.8%) | 10.82% | 453 (57.5%) | 38 (4.8%) |
+| CPG | 8.28% | 401 (50.9%) | 29 (3.7%) | 9.93% | 435 (55.2%) | 40 (5.1%) |
+| PubMed | 5.88% | 339 (43.0%) | 19 (2.4%) | 7.17% | 382 (48.5%) | 24 (3.0%) |
+| PMC | 3.69% | 259 (32.9%) | 10 (1.3%) | 4.53% | 276 (35.0%) | 8 (1.0%) |
+
+- **PubMed and PMC are the weakest sources and add little:** a PubMed or PMC candidate names the right option half as often as a textbook or CPG one, and only 29 (Llama) and 32 (Mistral) of 788 questions (3.7% and 4.1%) have the right option named by PubMed or PMC alone. The library holds 20 of about 1,300 PubMed files, so a larger PubMed would help more than these shares suggest, but nothing here measures by how much (◻ a guess: under 1 accuracy point, inside the noise). The textbooks and CPG are complete and name it for 51% to 58% of the questions.
+
 - **Wrong answers without evidence in the prompt split two ways.** About a quarter to a third had the right option in the saved pool or the best 32 (RAG² k = 16: Llama 41 of 149, Mistral 23 of 67; hybrid k = 32: Llama 27 of 112, Mistral 15 of 51) and the rest were never found.
 - **Little is left for a better selection.** At hybrid k = 32 the prompt names the right option for 62.1% and 63.1% of the checked questions, the whole pool for 68.7% and 71.4%. If every wrong answer whose evidence is in the pool became right, accuracy on these questions would rise by at most +3.4 points (Llama, 27 of 788) and +1.9 (Mistral, 15 of 788); a real selection would gain less. Wrong answers never found are 85 of 788 (10.8%) for Llama and 36 of 788 (4.6%) for Mistral.
 - **Reading: the largest remaining limit is that the library often holds no passage naming the right option** (the library is 1.9% of the base paper's, ◻ a likely reason, not tested); ranking and the cut by k are the smaller part, the model reading evidence it was given the smallest on Mistral.
