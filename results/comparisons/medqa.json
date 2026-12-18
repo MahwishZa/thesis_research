@@ -1,0 +1,1572 @@
+{
+  "families": {
+    "rag2_llama": {
+      "method": "McNemar's exact test over questions; Holm over the pairs of this family",
+      "answer_rule": "standard",
+      "pairs": [
+        {
+          "a": "results/baseline/medqa/validation/llama_rag2_k1",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.67217,
+          "accuracy_b": 0.669811,
+          "difference": 0.002358,
+          "difference_ci95": [
+            -0.024089,
+            0.028801
+          ],
+          "only_a_right": 149,
+          "only_b_right": 146,
+          "p_mcnemar": 0.907326,
+          "p_holm": 0.907326
+        },
+        {
+          "a": "results/baseline/medqa/validation/llama_rag2_k2",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.697327,
+          "accuracy_b": 0.669811,
+          "difference": 0.027516,
+          "difference_ci95": [
+            0.000115,
+            0.054862
+          ],
+          "only_a_right": 176,
+          "only_b_right": 141,
+          "p_mcnemar": 0.056009,
+          "p_holm": 0.280045
+        },
+        {
+          "a": "results/baseline/medqa/validation/llama_rag2_k4",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.698899,
+          "accuracy_b": 0.669811,
+          "difference": 0.029088,
+          "difference_ci95": [
+            0.003299,
+            0.054829
+          ],
+          "only_a_right": 159,
+          "only_b_right": 122,
+          "p_mcnemar": 0.031564,
+          "p_holm": 0.189384
+        },
+        {
+          "a": "results/baseline/medqa/validation/llama_rag2_k8",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.694969,
+          "accuracy_b": 0.669811,
+          "difference": 0.025157,
+          "difference_ci95": [
+            -0.001232,
+            0.051502
+          ],
+          "only_a_right": 163,
+          "only_b_right": 131,
+          "p_mcnemar": 0.070432,
+          "p_holm": 0.281728
+        },
+        {
+          "a": "results/baseline/medqa/validation/llama_rag2_k16",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.691824,
+          "accuracy_b": 0.669811,
+          "difference": 0.022013,
+          "difference_ci95": [
+            -0.004651,
+            0.048635
+          ],
+          "only_a_right": 164,
+          "only_b_right": 136,
+          "p_mcnemar": 0.118886,
+          "p_holm": 0.356658
+        },
+        {
+          "a": "results/baseline/medqa/validation/llama_rag2_k32",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.704403,
+          "accuracy_b": 0.669811,
+          "difference": 0.034591,
+          "difference_ci95": [
+            0.008045,
+            0.061076
+          ],
+          "only_a_right": 171,
+          "only_b_right": 127,
+          "p_mcnemar": 0.012611,
+          "p_holm": 0.088277
+        },
+        {
+          "a": "results/baseline/medqa/validation/llama_rag2_k1",
+          "b": "results/standard/medqa/validation/llama_standard_k1",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.67217,
+          "accuracy_b": 0.653302,
+          "difference": 0.018868,
+          "difference_ci95": [
+            -0.009522,
+            0.047213
+          ],
+          "only_a_right": 182,
+          "only_b_right": 158,
+          "p_mcnemar": 0.212207,
+          "p_holm": 0.424414
+        }
+      ]
+    },
+    "rag2_mistral": {
+      "method": "McNemar's exact test over questions; Holm over the pairs of this family",
+      "answer_rule": "standard",
+      "pairs": [
+        {
+          "a": "results/baseline/medqa/validation/mistral_rag2_k1",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.829403,
+          "accuracy_b": 0.813679,
+          "difference": 0.015723,
+          "difference_ci95": [
+            -0.00378,
+            0.035296
+          ],
+          "only_a_right": 90,
+          "only_b_right": 70,
+          "p_mcnemar": 0.132823,
+          "p_holm": 0.132823
+        },
+        {
+          "a": "results/baseline/medqa/validation/mistral_rag2_k2",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.839623,
+          "accuracy_b": 0.813679,
+          "difference": 0.025943,
+          "difference_ci95": [
+            0.006929,
+            0.045087
+          ],
+          "only_a_right": 93,
+          "only_b_right": 60,
+          "p_mcnemar": 0.009454,
+          "p_holm": 0.037816
+        },
+        {
+          "a": "results/baseline/medqa/validation/mistral_rag2_k4",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.835692,
+          "accuracy_b": 0.813679,
+          "difference": 0.022013,
+          "difference_ci95": [
+            0.002541,
+            0.041584
+          ],
+          "only_a_right": 94,
+          "only_b_right": 66,
+          "p_mcnemar": 0.032474,
+          "p_holm": 0.071592
+        },
+        {
+          "a": "results/baseline/medqa/validation/mistral_rag2_k8",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.849843,
+          "accuracy_b": 0.813679,
+          "difference": 0.036164,
+          "difference_ci95": [
+            0.017039,
+            0.055474
+          ],
+          "only_a_right": 101,
+          "only_b_right": 55,
+          "p_mcnemar": 0.000287,
+          "p_holm": 0.001435
+        },
+        {
+          "a": "results/baseline/medqa/validation/mistral_rag2_k16",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.860063,
+          "accuracy_b": 0.813679,
+          "difference": 0.046384,
+          "difference_ci95": [
+            0.027044,
+            0.065965
+          ],
+          "only_a_right": 110,
+          "only_b_right": 51,
+          "p_mcnemar": 4e-06,
+          "p_holm": 2.4e-05
+        },
+        {
+          "a": "results/baseline/medqa/validation/mistral_rag2_k32",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.861635,
+          "accuracy_b": 0.813679,
+          "difference": 0.047956,
+          "difference_ci95": [
+            0.029009,
+            0.06717
+          ],
+          "only_a_right": 108,
+          "only_b_right": 47,
+          "p_mcnemar": 1e-06,
+          "p_holm": 7e-06
+        },
+        {
+          "a": "results/baseline/medqa/validation/mistral_rag2_k1",
+          "b": "results/standard/medqa/validation/mistral_standard_k1",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.829403,
+          "accuracy_b": 0.805031,
+          "difference": 0.024371,
+          "difference_ci95": [
+            0.0039,
+            0.044928
+          ],
+          "only_a_right": 104,
+          "only_b_right": 73,
+          "p_mcnemar": 0.023864,
+          "p_holm": 0.071592
+        }
+      ]
+    },
+    "standard": {
+      "method": "McNemar's exact test over questions; Holm over the pairs of this family",
+      "answer_rule": "standard",
+      "pairs": [
+        {
+          "a": "results/standard/medqa/validation/llama_standard_k1",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.653302,
+          "accuracy_b": 0.669811,
+          "difference": -0.016509,
+          "difference_ci95": [
+            -0.044144,
+            0.011162
+          ],
+          "only_a_right": 151,
+          "only_b_right": 172,
+          "p_mcnemar": 0.265753,
+          "p_holm": 0.531506
+        },
+        {
+          "a": "results/standard/medqa/validation/mistral_standard_k1",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.805031,
+          "accuracy_b": 0.813679,
+          "difference": -0.008648,
+          "difference_ci95": [
+            -0.027904,
+            0.010574
+          ],
+          "only_a_right": 72,
+          "only_b_right": 83,
+          "p_mcnemar": 0.421939,
+          "p_holm": 0.531506
+        },
+        {
+          "a": "results/standard/medqa/validation/gpt_standard_k1",
+          "b": "results/no_retrieval/medqa/validation/gpt",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.802673,
+          "accuracy_b": 0.816038,
+          "difference": -0.013365,
+          "difference_ci95": [
+            -0.031224,
+            0.004427
+          ],
+          "only_a_right": 58,
+          "only_b_right": 75,
+          "p_mcnemar": 0.165083,
+          "p_holm": 0.495249
+        }
+      ]
+    },
+    "models": {
+      "method": "McNemar's exact test over questions; Holm over the pairs of this family",
+      "answer_rule": "standard",
+      "pairs": [
+        {
+          "a": "results/no_retrieval/medqa/validation/mistral",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.813679,
+          "accuracy_b": 0.669811,
+          "difference": 0.143868,
+          "difference_ci95": [
+            0.116184,
+            0.171365
+          ],
+          "only_a_right": 265,
+          "only_b_right": 82,
+          "p_mcnemar": 0.0,
+          "p_holm": 0.0
+        },
+        {
+          "a": "results/no_retrieval/medqa/validation/gpt",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.816038,
+          "accuracy_b": 0.669811,
+          "difference": 0.146226,
+          "difference_ci95": [
+            0.118536,
+            0.173729
+          ],
+          "only_a_right": 267,
+          "only_b_right": 81,
+          "p_mcnemar": 0.0,
+          "p_holm": 0.0
+        },
+        {
+          "a": "results/no_retrieval/medqa/validation/mistral",
+          "b": "results/no_retrieval/medqa/validation/gpt",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.813679,
+          "accuracy_b": 0.816038,
+          "difference": -0.002358,
+          "difference_ci95": [
+            -0.024684,
+            0.019961
+          ],
+          "only_a_right": 103,
+          "only_b_right": 106,
+          "p_mcnemar": 0.890012,
+          "p_holm": 0.890012
+        }
+      ]
+    },
+    "hybrid_llama": {
+      "method": "McNemar's exact test over questions; Holm over the pairs of this family",
+      "answer_rule": "standard",
+      "pairs": [
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k1",
+          "b": "results/baseline/medqa/validation/llama_rag2_k1",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.683962,
+          "accuracy_b": 0.67217,
+          "difference": 0.011792,
+          "difference_ci95": [
+            -0.008813,
+            0.032391
+          ],
+          "only_a_right": 97,
+          "only_b_right": 82,
+          "p_mcnemar": 0.295352,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k1",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.683962,
+          "accuracy_b": 0.669811,
+          "difference": 0.014151,
+          "difference_ci95": [
+            -0.012072,
+            0.040348
+          ],
+          "only_a_right": 154,
+          "only_b_right": 136,
+          "p_mcnemar": 0.318147,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k2",
+          "b": "results/baseline/medqa/validation/llama_rag2_k2",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.706761,
+          "accuracy_b": 0.697327,
+          "difference": 0.009434,
+          "difference_ci95": [
+            -0.011803,
+            0.030668
+          ],
+          "only_a_right": 101,
+          "only_b_right": 89,
+          "p_mcnemar": 0.424932,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k2",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.706761,
+          "accuracy_b": 0.669811,
+          "difference": 0.03695,
+          "difference_ci95": [
+            0.011185,
+            0.062656
+          ],
+          "only_a_right": 164,
+          "only_b_right": 117,
+          "p_mcnemar": 0.005969,
+          "p_holm": 0.047752
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k4",
+          "b": "results/baseline/medqa/validation/llama_rag2_k4",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.708333,
+          "accuracy_b": 0.698899,
+          "difference": 0.009434,
+          "difference_ci95": [
+            -0.012892,
+            0.031755
+          ],
+          "only_a_right": 111,
+          "only_b_right": 99,
+          "p_mcnemar": 0.447887,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k4",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.708333,
+          "accuracy_b": 0.669811,
+          "difference": 0.038522,
+          "difference_ci95": [
+            0.012855,
+            0.064129
+          ],
+          "only_a_right": 164,
+          "only_b_right": 115,
+          "p_mcnemar": 0.003977,
+          "p_holm": 0.035793
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k8",
+          "b": "results/baseline/medqa/validation/llama_rag2_k8",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.712264,
+          "accuracy_b": 0.694969,
+          "difference": 0.017296,
+          "difference_ci95": [
+            -0.00646,
+            0.041036
+          ],
+          "only_a_right": 130,
+          "only_b_right": 108,
+          "p_mcnemar": 0.173314,
+          "p_holm": 0.86657
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k8",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.712264,
+          "accuracy_b": 0.669811,
+          "difference": 0.042453,
+          "difference_ci95": [
+            0.015756,
+            0.069076
+          ],
+          "only_a_right": 178,
+          "only_b_right": 124,
+          "p_mcnemar": 0.002237,
+          "p_holm": 0.02237
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k16",
+          "b": "results/baseline/medqa/validation/llama_rag2_k16",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.716981,
+          "accuracy_b": 0.691824,
+          "difference": 0.025157,
+          "difference_ci95": [
+            0.002027,
+            0.048269
+          ],
+          "only_a_right": 129,
+          "only_b_right": 97,
+          "p_mcnemar": 0.038963,
+          "p_holm": 0.233778
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k16",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.716981,
+          "accuracy_b": 0.669811,
+          "difference": 0.04717,
+          "difference_ci95": [
+            0.020582,
+            0.073678
+          ],
+          "only_a_right": 180,
+          "only_b_right": 120,
+          "p_mcnemar": 0.000634,
+          "p_holm": 0.006974
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k32",
+          "b": "results/baseline/medqa/validation/llama_rag2_k32",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.737421,
+          "accuracy_b": 0.704403,
+          "difference": 0.033019,
+          "difference_ci95": [
+            0.009206,
+            0.056812
+          ],
+          "only_a_right": 141,
+          "only_b_right": 99,
+          "p_mcnemar": 0.007999,
+          "p_holm": 0.055993
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_hybrid_k32",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.737421,
+          "accuracy_b": 0.669811,
+          "difference": 0.06761,
+          "difference_ci95": [
+            0.041141,
+            0.093976
+          ],
+          "only_a_right": 193,
+          "only_b_right": 107,
+          "p_mcnemar": 1e-06,
+          "p_holm": 1.2e-05
+        }
+      ]
+    },
+    "hybrid_mistral": {
+      "method": "McNemar's exact test over questions; Holm over the pairs of this family",
+      "answer_rule": "standard",
+      "pairs": [
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k1",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k1",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.837264,
+          "accuracy_b": 0.829403,
+          "difference": 0.007862,
+          "difference_ci95": [
+            -0.008652,
+            0.024435
+          ],
+          "only_a_right": 62,
+          "only_b_right": 52,
+          "p_mcnemar": 0.399373,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k1",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.837264,
+          "accuracy_b": 0.813679,
+          "difference": 0.023585,
+          "difference_ci95": [
+            0.004493,
+            0.042791
+          ],
+          "only_a_right": 92,
+          "only_b_right": 62,
+          "p_mcnemar": 0.01915,
+          "p_holm": 0.1532
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k2",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k2",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.82783,
+          "accuracy_b": 0.839623,
+          "difference": -0.011792,
+          "difference_ci95": [
+            -0.028726,
+            0.005056
+          ],
+          "only_a_right": 52,
+          "only_b_right": 67,
+          "p_mcnemar": 0.199158,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k2",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.82783,
+          "accuracy_b": 0.813679,
+          "difference": 0.014151,
+          "difference_ci95": [
+            -0.005721,
+            0.034081
+          ],
+          "only_a_right": 92,
+          "only_b_right": 74,
+          "p_mcnemar": 0.186854,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k4",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k4",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.849843,
+          "accuracy_b": 0.835692,
+          "difference": 0.014151,
+          "difference_ci95": [
+            -0.00189,
+            0.030315
+          ],
+          "only_a_right": 63,
+          "only_b_right": 45,
+          "p_mcnemar": 0.101433,
+          "p_holm": 0.710031
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k4",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.849843,
+          "accuracy_b": 0.813679,
+          "difference": 0.036164,
+          "difference_ci95": [
+            0.017039,
+            0.055474
+          ],
+          "only_a_right": 101,
+          "only_b_right": 55,
+          "p_mcnemar": 0.000287,
+          "p_holm": 0.002583
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k8",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k8",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.851415,
+          "accuracy_b": 0.849843,
+          "difference": 0.001572,
+          "difference_ci95": [
+            -0.014101,
+            0.017261
+          ],
+          "only_a_right": 52,
+          "only_b_right": 50,
+          "p_mcnemar": 0.921191,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k8",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.851415,
+          "accuracy_b": 0.813679,
+          "difference": 0.037736,
+          "difference_ci95": [
+            0.018625,
+            0.057042
+          ],
+          "only_a_right": 102,
+          "only_b_right": 54,
+          "p_mcnemar": 0.00015,
+          "p_holm": 0.0015
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k16",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k16",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.859277,
+          "accuracy_b": 0.860063,
+          "difference": -0.000786,
+          "difference_ci95": [
+            -0.015626,
+            0.014045
+          ],
+          "only_a_right": 45,
+          "only_b_right": 46,
+          "p_mcnemar": 1.0,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k16",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.859277,
+          "accuracy_b": 0.813679,
+          "difference": 0.045597,
+          "difference_ci95": [
+            0.026562,
+            0.064881
+          ],
+          "only_a_right": 107,
+          "only_b_right": 49,
+          "p_mcnemar": 4e-06,
+          "p_holm": 4.4e-05
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k32",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k32",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.865566,
+          "accuracy_b": 0.861635,
+          "difference": 0.003931,
+          "difference_ci95": [
+            -0.011662,
+            0.019567
+          ],
+          "only_a_right": 53,
+          "only_b_right": 48,
+          "p_mcnemar": 0.690826,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_hybrid_k32",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.865566,
+          "accuracy_b": 0.813679,
+          "difference": 0.051887,
+          "difference_ci95": [
+            0.033435,
+            0.070656
+          ],
+          "only_a_right": 107,
+          "only_b_right": 41,
+          "p_mcnemar": 0.0,
+          "p_holm": 0.0
+        }
+      ]
+    },
+    "merge_mistral": {
+      "method": "McNemar's exact test over questions; Holm over the pairs of this family",
+      "answer_rule": "standard",
+      "pairs": [
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k1",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k1",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.833333,
+          "accuracy_b": 0.829403,
+          "difference": 0.003931,
+          "difference_ci95": [
+            -0.014943,
+            0.022826
+          ],
+          "only_a_right": 77,
+          "only_b_right": 72,
+          "p_mcnemar": 0.743269,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k1",
+          "b": "results/proposed/medqa/validation/mistral_hybrid_k1",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.833333,
+          "accuracy_b": 0.837264,
+          "difference": -0.003931,
+          "difference_ci95": [
+            -0.022322,
+            0.014436
+          ],
+          "only_a_right": 68,
+          "only_b_right": 73,
+          "p_mcnemar": 0.736356,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k1",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.833333,
+          "accuracy_b": 0.813679,
+          "difference": 0.019654,
+          "difference_ci95": [
+            -0.000491,
+            0.039878
+          ],
+          "only_a_right": 98,
+          "only_b_right": 73,
+          "p_mcnemar": 0.066143,
+          "p_holm": 0.859859
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k2",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k2",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.833333,
+          "accuracy_b": 0.839623,
+          "difference": -0.006289,
+          "difference_ci95": [
+            -0.024362,
+            0.011744
+          ],
+          "only_a_right": 64,
+          "only_b_right": 72,
+          "p_mcnemar": 0.548502,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k2",
+          "b": "results/proposed/medqa/validation/mistral_hybrid_k2",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.833333,
+          "accuracy_b": 0.82783,
+          "difference": 0.005503,
+          "difference_ci95": [
+            -0.012064,
+            0.023106
+          ],
+          "only_a_right": 68,
+          "only_b_right": 61,
+          "p_mcnemar": 0.597485,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k2",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.833333,
+          "accuracy_b": 0.813679,
+          "difference": 0.019654,
+          "difference_ci95": [
+            0.000354,
+            0.039045
+          ],
+          "only_a_right": 91,
+          "only_b_right": 66,
+          "p_mcnemar": 0.055093,
+          "p_holm": 0.771302
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k4",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k4",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.836478,
+          "accuracy_b": 0.835692,
+          "difference": 0.000786,
+          "difference_ci95": [
+            -0.017333,
+            0.01891
+          ],
+          "only_a_right": 69,
+          "only_b_right": 68,
+          "p_mcnemar": 1.0,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k4",
+          "b": "results/proposed/medqa/validation/mistral_hybrid_k4",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.836478,
+          "accuracy_b": 0.849843,
+          "difference": -0.013365,
+          "difference_ci95": [
+            -0.030724,
+            0.003895
+          ],
+          "only_a_right": 54,
+          "only_b_right": 71,
+          "p_mcnemar": 0.152121,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k4",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.836478,
+          "accuracy_b": 0.813679,
+          "difference": 0.022799,
+          "difference_ci95": [
+            0.003765,
+            0.041944
+          ],
+          "only_a_right": 91,
+          "only_b_right": 62,
+          "p_mcnemar": 0.02328,
+          "p_holm": 0.371984
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k8",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k8",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.837264,
+          "accuracy_b": 0.849843,
+          "difference": -0.012579,
+          "difference_ci95": [
+            -0.029732,
+            0.004478
+          ],
+          "only_a_right": 53,
+          "only_b_right": 69,
+          "p_mcnemar": 0.174205,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k8",
+          "b": "results/proposed/medqa/validation/mistral_hybrid_k8",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.837264,
+          "accuracy_b": 0.851415,
+          "difference": -0.014151,
+          "difference_ci95": [
+            -0.030462,
+            0.002038
+          ],
+          "only_a_right": 46,
+          "only_b_right": 64,
+          "p_mcnemar": 0.104613,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k8",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.837264,
+          "accuracy_b": 0.813679,
+          "difference": 0.023585,
+          "difference_ci95": [
+            0.003879,
+            0.043394
+          ],
+          "only_a_right": 97,
+          "only_b_right": 67,
+          "p_mcnemar": 0.023249,
+          "p_holm": 0.371984
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k16",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k16",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.862421,
+          "accuracy_b": 0.860063,
+          "difference": 0.002358,
+          "difference_ci95": [
+            -0.013243,
+            0.017985
+          ],
+          "only_a_right": 52,
+          "only_b_right": 49,
+          "p_mcnemar": 0.842382,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k16",
+          "b": "results/proposed/medqa/validation/mistral_hybrid_k16",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.862421,
+          "accuracy_b": 0.859277,
+          "difference": 0.003145,
+          "difference_ci95": [
+            -0.013121,
+            0.019441
+          ],
+          "only_a_right": 57,
+          "only_b_right": 53,
+          "p_mcnemar": 0.775003,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k16",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.862421,
+          "accuracy_b": 0.813679,
+          "difference": 0.048742,
+          "difference_ci95": [
+            0.029615,
+            0.068135
+          ],
+          "only_a_right": 110,
+          "only_b_right": 48,
+          "p_mcnemar": 1e-06,
+          "p_holm": 1.7e-05
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k32",
+          "b": "results/baseline/medqa/validation/mistral_rag2_k32",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.871069,
+          "accuracy_b": 0.861635,
+          "difference": 0.009434,
+          "difference_ci95": [
+            -0.006795,
+            0.025761
+          ],
+          "only_a_right": 61,
+          "only_b_right": 49,
+          "p_mcnemar": 0.294234,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k32",
+          "b": "results/proposed/medqa/validation/mistral_hybrid_k32",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.871069,
+          "accuracy_b": 0.865566,
+          "difference": 0.005503,
+          "difference_ci95": [
+            -0.010384,
+            0.021451
+          ],
+          "only_a_right": 56,
+          "only_b_right": 49,
+          "p_mcnemar": 0.558394,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/mistral_merge_k32",
+          "b": "results/no_retrieval/medqa/validation/mistral",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.871069,
+          "accuracy_b": 0.813679,
+          "difference": 0.05739,
+          "difference_ci95": [
+            0.038555,
+            0.076565
+          ],
+          "only_a_right": 114,
+          "only_b_right": 41,
+          "p_mcnemar": 0.0,
+          "p_holm": 0.0
+        }
+      ]
+    },
+    "merge_llama": {
+      "method": "McNemar's exact test over questions; Holm over the pairs of this family",
+      "answer_rule": "standard",
+      "pairs": [
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k1",
+          "b": "results/baseline/medqa/validation/llama_rag2_k1",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.684748,
+          "accuracy_b": 0.67217,
+          "difference": 0.012579,
+          "difference_ci95": [
+            -0.010263,
+            0.035407
+          ],
+          "only_a_right": 118,
+          "only_b_right": 102,
+          "p_mcnemar": 0.31187,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k1",
+          "b": "results/proposed/medqa/validation/llama_hybrid_k1",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.684748,
+          "accuracy_b": 0.683962,
+          "difference": 0.000786,
+          "difference_ci95": [
+            -0.02127,
+            0.022842
+          ],
+          "only_a_right": 103,
+          "only_b_right": 102,
+          "p_mcnemar": 1.0,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k1",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.684748,
+          "accuracy_b": 0.669811,
+          "difference": 0.014937,
+          "difference_ci95": [
+            -0.01169,
+            0.041535
+          ],
+          "only_a_right": 159,
+          "only_b_right": 140,
+          "p_mcnemar": 0.29788,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k2",
+          "b": "results/baseline/medqa/validation/llama_rag2_k2",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.706761,
+          "accuracy_b": 0.697327,
+          "difference": 0.009434,
+          "difference_ci95": [
+            -0.015308,
+            0.034165
+          ],
+          "only_a_right": 135,
+          "only_b_right": 123,
+          "p_mcnemar": 0.493526,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k2",
+          "b": "results/proposed/medqa/validation/llama_hybrid_k2",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.706761,
+          "accuracy_b": 0.706761,
+          "difference": 0.0,
+          "difference_ci95": [
+            -0.021244,
+            0.021244
+          ],
+          "only_a_right": 95,
+          "only_b_right": 95,
+          "p_mcnemar": 1.0,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k2",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.706761,
+          "accuracy_b": 0.669811,
+          "difference": 0.03695,
+          "difference_ci95": [
+            0.009747,
+            0.064082
+          ],
+          "only_a_right": 180,
+          "only_b_right": 133,
+          "p_mcnemar": 0.009212,
+          "p_holm": 0.147392
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k4",
+          "b": "results/baseline/medqa/validation/llama_rag2_k4",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.702044,
+          "accuracy_b": 0.698899,
+          "difference": 0.003145,
+          "difference_ci95": [
+            -0.022166,
+            0.028451
+          ],
+          "only_a_right": 137,
+          "only_b_right": 133,
+          "p_mcnemar": 0.855175,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k4",
+          "b": "results/proposed/medqa/validation/llama_hybrid_k4",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.702044,
+          "accuracy_b": 0.708333,
+          "difference": -0.006289,
+          "difference_ci95": [
+            -0.02872,
+            0.016145
+          ],
+          "only_a_right": 102,
+          "only_b_right": 110,
+          "p_mcnemar": 0.63079,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k4",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.702044,
+          "accuracy_b": 0.669811,
+          "difference": 0.032233,
+          "difference_ci95": [
+            0.00493,
+            0.059473
+          ],
+          "only_a_right": 178,
+          "only_b_right": 137,
+          "p_mcnemar": 0.024059,
+          "p_holm": 0.312767
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k8",
+          "b": "results/baseline/medqa/validation/llama_rag2_k8",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.706761,
+          "accuracy_b": 0.694969,
+          "difference": 0.011792,
+          "difference_ci95": [
+            -0.012707,
+            0.036279
+          ],
+          "only_a_right": 134,
+          "only_b_right": 119,
+          "p_mcnemar": 0.378802,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k8",
+          "b": "results/proposed/medqa/validation/llama_hybrid_k8",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.706761,
+          "accuracy_b": 0.712264,
+          "difference": -0.005503,
+          "difference_ci95": [
+            -0.027778,
+            0.016774
+          ],
+          "only_a_right": 101,
+          "only_b_right": 108,
+          "p_mcnemar": 0.678222,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k8",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.706761,
+          "accuracy_b": 0.669811,
+          "difference": 0.03695,
+          "difference_ci95": [
+            0.009486,
+            0.064341
+          ],
+          "only_a_right": 183,
+          "only_b_right": 136,
+          "p_mcnemar": 0.009899,
+          "p_holm": 0.148485
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k16",
+          "b": "results/baseline/medqa/validation/llama_rag2_k16",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.720126,
+          "accuracy_b": 0.691824,
+          "difference": 0.028302,
+          "difference_ci95": [
+            0.004774,
+            0.051807
+          ],
+          "only_a_right": 135,
+          "only_b_right": 99,
+          "p_mcnemar": 0.021935,
+          "p_holm": 0.30709
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k16",
+          "b": "results/proposed/medqa/validation/llama_hybrid_k16",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.720126,
+          "accuracy_b": 0.716981,
+          "difference": 0.003145,
+          "difference_ci95": [
+            -0.01992,
+            0.026208
+          ],
+          "only_a_right": 114,
+          "only_b_right": 110,
+          "p_mcnemar": 0.841188,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k16",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.720126,
+          "accuracy_b": 0.669811,
+          "difference": 0.050314,
+          "difference_ci95": [
+            0.023563,
+            0.07698
+          ],
+          "only_a_right": 184,
+          "only_b_right": 120,
+          "p_mcnemar": 0.000288,
+          "p_holm": 0.004896
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k32",
+          "b": "results/baseline/medqa/validation/llama_rag2_k32",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.724843,
+          "accuracy_b": 0.704403,
+          "difference": 0.02044,
+          "difference_ci95": [
+            -0.003009,
+            0.043877
+          ],
+          "only_a_right": 129,
+          "only_b_right": 103,
+          "p_mcnemar": 0.100522,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k32",
+          "b": "results/proposed/medqa/validation/llama_hybrid_k32",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.724843,
+          "accuracy_b": 0.737421,
+          "difference": -0.012579,
+          "difference_ci95": [
+            -0.03543,
+            0.010274
+          ],
+          "only_a_right": 102,
+          "only_b_right": 118,
+          "p_mcnemar": 0.31187,
+          "p_holm": 1.0
+        },
+        {
+          "a": "results/proposed/medqa/validation/llama_merge_k32",
+          "b": "results/no_retrieval/medqa/validation/llama",
+          "dataset": "medqa",
+          "split": "validation",
+          "questions": 1272,
+          "partial": false,
+          "accuracy_a": 0.724843,
+          "accuracy_b": 0.669811,
+          "difference": 0.055031,
+          "difference_ci95": [
+            0.027949,
+            0.082017
+          ],
+          "only_a_right": 191,
+          "only_b_right": 121,
+          "p_mcnemar": 8.8e-05,
+          "p_holm": 0.001584
+        }
+      ]
+    }
+  }
+}
