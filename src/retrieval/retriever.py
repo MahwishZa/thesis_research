@@ -268,7 +268,7 @@ def clean_queries(items):
     return out[:N_SUBQUERIES]
 
 
-def parse_subqueries(text, letters=None):
+def parse_subqueries(text, letters=None):          # `letters` is unused: the runner calls every answer rule as parse(text, letters)
     """The sub-queries in a model's reply, or None when it holds none. First the JSON list the prompt asks for: the first "[" of the reply starts
     it (a code fence or a sentence before it does not matter, nor what follows it); its items are strings, or objects whose first string is the
     query (Llama writes {"query": "..."}). When the reply holds no usable JSON list, a numbered or bulleted list of at least two lines is read:

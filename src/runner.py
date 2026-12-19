@@ -116,9 +116,8 @@ def check_test_lock(results, settings, out_dir):
     if config_sha256(settings) not in frozen:
         raise SystemExit(f"the test split is locked: config {config_sha256(settings)[:12]}... is not in {path}")
     info = os.path.join(out_dir, "run.json")
-    if os.path.isfile(info):
-        if read_json(info).get("status") == "complete":
-            raise SystemExit(f"{out_dir}: this test run is complete; a test run is done once")
+    if os.path.isfile(info) and read_json(info).get("status") == "complete":
+        raise SystemExit(f"{out_dir}: this test run is complete; a test run is done once")
 
 def record_run(registry, settings, out_dir, status, answered, total):
     """Appends one line for this run to the experiment record (results/experiments.jsonl)."""

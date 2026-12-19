@@ -100,17 +100,6 @@ def load_runs_on_same_questions(folders, data):
     return questions, runs
 
 
-def load_run_with_contexts(folder, data):
-    """(questions, folder, settings, predictions, contexts) of one finished run that was given passages (`contexts`: {question id: chunk ids}); stops with a plain
-    message for a run without retrieval. The preamble of the checks that read one run and its saved search."""
-    questions, runs = load_runs_on_same_questions([folder], data)
-    folder, settings, predictions = runs[0]
-    contexts = {i: p["context_ids"] for i, p in predictions.items() if p.get("context_ids")}
-    if not contexts:
-        raise SystemExit(f"{folder} has no passages in its answers: it is a run without retrieval")
-    return questions, folder, settings, predictions, contexts
-
-
 # ---- answer similarity: the supervisor's evaluation (Aziz et al. 2026, Section 3.6 and Table 6)
 GENERATED_ANSWER = ("the text of the option the model chose: the supervisor's model writes its answer as free text after 'Final Answer:', these runs end "
                     "with a letter, so the generated answer is that option's text; an unreadable answer is an empty text (similarity 0, wrong)")
