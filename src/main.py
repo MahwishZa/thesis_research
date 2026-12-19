@@ -25,6 +25,7 @@ Results (free)
   retrieval-check  how often the passages of a saved search name the correct option, with the wrong options as control (free)
   evidence-check what the passages a run was given said about the option it chose; answers retrieval fixed or broke; Hit@k, MRR, MAP, NDCG (free)
   answer-similarity the supervisor's cosine, Jaccard and Jaro-Winkler answer similarity with the Wilcoxon test (free)
+  metrics-report  the result tables: semantic similarity (cosine, Jaccard, Jaro-Winkler), context relevance, grounding, consistency, cost; mean, median, mode, spread, paired tests (free)
   show-answer    a question with each run's answer, the end of its explanation and the passages it was given (free; for the examples of the write-up)
   models         price and availability of the answering models on OpenRouter (free)"""
 import importlib
@@ -47,6 +48,7 @@ COMMANDS = {"prepare-medqa": ("src.data.preprocessing", "prepare_medqa_main"),
             "retrieval-check": ("src.evaluation.evaluate", "retrieval_check_main"),
             "evidence-check": ("src.evaluation.evaluate", "evidence_check_main"),
             "answer-similarity": ("src.evaluation.evaluate", "answer_similarity_main"),
+            "metrics-report": ("src.evaluation.semantic", "metrics_report_main"),
             "show-answer": ("src.evaluation.show", "show_answer_main"),
             "models": ("src.models.model", "models_main")}
 

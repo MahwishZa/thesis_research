@@ -1,9 +1,11 @@
 """Tests of src/runner.py, src/pipelines/, src/models/model.py, src/utils.py, src/main.py and src/evaluation/: the run loop and the system commands, the OpenRouter client, the shared helpers, accuracy, comparisons, Hit@k and duplicates. Unit tests and integration tests (the modules together, on temporary files and fakes) side by side; no network, no key, no credit."""
+import contextlib
 import http.client
 import io
 import json
 import math
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -14,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from src import main, runner, utils
-from src.evaluation import evaluate, metrics, show
+from src.evaluation import evaluate, metrics, semantic, show
 from src.models import model
 from src.models import model as models
 from src.pipelines import no_retrieval, standard
@@ -994,6 +996,166 @@ class EvidenceCheckTests(RunFixtures, unittest.TestCase):
                 with self.assertRaises(SystemExit) as caught:
                     self.check(*[x for run in args for x in ("--run", run)], d=d)
                 self.assertIn(word, str(caught.exception))
+
+
+class SemanticMetricsTests(unittest.TestCase):
+    """src/evaluation/semantic.py (metrics-report): the figures by hand on one question, the statistics, the tables and the files, and the command on a small tree of runs."""
+
+    def test_the_words_of_a_text_leave_out_the_function_words_and_the_jaccard_is_the_shared_share(self):
+        self.assertEqual(semantic.word_set("The patient has a Fever, fever!"), {"patient", "fever"})
+        self.assertEqual(semantic.jaccard_words("Aspirin treats fever", "fever aspirin dose"), 0.5)          # {aspirin, treats, fever} against {fever, aspirin, dose}: 2 of 4
+        self.assertEqual(semantic.jaccard_words("the of", "a an"), 0.0)                                       # no words at all: no similarity
+        self.assertEqual(semantic.explanation_of({"raw_output": "It is a drug.\nAnswer: B"}), "It is a drug.")
+        self.assertEqual(semantic.explanation_of(None), "")
+
+    def test_quantiles_and_the_mode_follow_the_stated_rules(self):
+        self.assertEqual((semantic.quantile([1, 2, 3, 4], 0.25), semantic.quantile([1, 2, 3, 4], 0.5), semantic.quantile([], 0.5)), (1.75, 2.5, None))
+        self.assertAlmostEqual(semantic.mode_of([0.01, 0.02, 0.04, 0.07, 0.26], 0.05), 0.025)            # three values in the first bin
+        self.assertAlmostEqual(semantic.mode_of([0.01, 0.07], 0.05), 0.025)                                # a tie goes to the lowest bin
+        self.assertEqual((semantic.mode_of([0, 1, 1], 1.0), semantic.mode_of([0, 0, 1], 1.0), semantic.mode_of([], 0.05)), (1.0, 0.0, None))
+
+    def test_the_statistics_of_a_list_are_the_textbook_ones_and_a_missing_value_is_left_out(self):
+        got = semantic.describe([1, 2, 3, 4, 5, None], 1.0)
+        self.assertEqual((got["n"], got["mean"], got["median"], got["q1"], got["q3"], got["iqr"], got["min"], got["max"]), (5, 3.0, 3.0, 2.0, 4.0, 2.0, 1, 5))
+        self.assertAlmostEqual(got["sd"], 2.5 ** 0.5)
+        self.assertTrue(got["ci_low"] <= 3.0 <= got["ci_high"])
+        self.assertEqual(semantic.describe([1, 2, 3, 4, 5], 1.0), {**got})                                 # the same list without the empty value gives the same numbers
+        self.assertEqual(semantic.describe([2.0], 1.0)["sd"], None)
+        self.assertEqual(semantic.describe([None], 0.05)["n"], 0)
+        self.assertIsNone(semantic.describe([], 0.05)["mean"])
+
+    def test_the_paired_test_uses_only_the_questions_with_both_values_and_gives_the_direction(self):
+        n, diff, p, r = semantic.paired_test({"a": 2, "b": 3, "c": 5, "d": None}, {"a": 1, "b": 1, "c": 4, "d": 1, "e": 9})
+        self.assertEqual(n, 3)
+        self.assertAlmostEqual(diff, 4 / 3)
+        self.assertEqual(r, 1.0)                                                                           # higher on every pair
+        self.assertIsNotNone(p)
+        self.assertEqual(semantic.paired_test({"a": 1, "b": 2}, {"a": 1, "b": 2})[2:], (None, None))          # no pair differs: no p
+        self.assertEqual(semantic.paired_test({"a": None}, {"a": 1}), (0, None, None, None))
+        self.assertEqual(semantic.paired_test({"a": 1, "b": 1, "c": 1}, {"a": 2, "b": 2, "c": 2})[3], -1.0)
+
+    def fixtures(self):
+        questions = [{"id": "q1", "question": "Which drug?", "options": {"A": "aspirin", "B": "insulin"}, "answer": "A"}]
+        systems = {"No retrieval": {"q1": {"pred": "B", "raw_output": "so\nAnswer: B", "tokens_in": 10, "tokens_out": 5, "seconds": 1.5}},
+                   "RAG": {"q1": {"pred": "A", "raw_output": "aspirin is first\nAnswer: A", "context_ids": ["p1"], "tokens_in": 30, "tokens_out": 8}},
+                   "Lost": {"q1": {"pred": None, "raw_output": "no answer here", "context_ids": []}}}
+        passages = {"p1": "aspirin dosing"}
+        vectors = {"Which drug?": (1.0, 0.0), "aspirin": (1.0, 0.0), "insulin": (0.0, 1.0), "so": (0.0, 1.0), "aspirin is first": (1.0, 0.0), "aspirin dosing": (1.0, 0.0),
+                   "no answer here": (0.6, 0.8)}
+        return questions, systems, passages, vectors
+
+    def test_the_figures_of_one_question_by_hand_with_missing_values_left_empty(self):
+        questions, systems, passages, vectors = self.fixtures()
+        rows = {r["system"]: r for r in semantic.question_rows(questions, systems, "No retrieval", passages, vectors)}
+        rag, none, lost = rows["RAG"], rows["No retrieval"], rows["Lost"]
+        self.assertEqual((rag["correct"], rag["ans_cos"], rag["ans_jac"], rag["expl_correct_cos"], rag["expl_chosen_cos"], rag["expl_selects_correct"]), (1, 1.0, 1.0, 1.0, 1.0, 1))
+        self.assertEqual((rag["passages"], rag["ctx_q_cos_mean"], rag["ctx_q_cos_max"], rag["ground_cos_mean"], rag["ground_jac_mean"]), (1, 1.0, 1.0, 1.0, 1 / 3))   # explanation {aspirin, first} against {aspirin, dosing}: 1 of 3
+        self.assertEqual((rag["closed_cos"], rag["same_letter"], rag["fixed"], rag["broken"]), (0.0, 0, 1, 0))                            # the two explanations point to different options
+        self.assertEqual((none["correct"], none["ans_cos"], none["ans_jac"], none["expl_selects_correct"]), (0, 0.0, 0.0, 0))
+        self.assertTrue(all(none[c] is None for c in ("passages", "ctx_q_cos_mean", "ground_cos_mean", "closed_cos", "same_letter", "fixed", "broken")))   # no passages, no comparison with itself: empty, never 0
+        self.assertEqual((lost["valid"], lost["ans_cos"], lost["ans_jac"], lost["ans_jw"], lost["expl_chosen_cos"], lost["passages"]), (0, 0.0, 0.0, 0.0, None, None))
+        self.assertAlmostEqual(lost["expl_correct_cos"], 0.6)                                                                              # cosine of (0.6, 0.8) with the right option (1, 0)
+        lexical = {r["system"]: r for r in semantic.question_rows(questions, systems, "No retrieval", passages, None)}
+        self.assertTrue(all(lexical["RAG"][c] is None for c in ("ans_cos", "expl_correct_cos", "ctx_q_cos_mean", "ground_cos_mean", "closed_cos")))
+        self.assertEqual(lexical["RAG"]["ground_jac_mean"], 1 / 3)                                                                            # the word measures do not need the encoder
+
+    def test_an_answer_is_fixed_only_when_retrieval_made_it_right_and_broken_only_when_retrieval_made_it_wrong(self):
+        questions = [{"id": f"q{i}", "question": "Which?", "options": {"A": "aspirin", "B": "insulin"}, "answer": "A"} for i in range(4)]
+        reply = lambda letter: {"pred": letter, "raw_output": f"text\nAnswer: {letter}"}      # noqa: E731
+        systems = {"closed": {"q0": reply("A"), "q1": reply("A"), "q2": reply("B"), "q3": reply("B")},
+                   "rag": {"q0": reply("A"), "q1": reply("B"), "q2": reply("A"), "q3": reply("B")}}
+        rows = [r for r in semantic.question_rows(questions, systems, "closed", {}, None) if r["system"] == "rag"]
+        self.assertEqual([(r["fixed"], r["broken"], r["same_letter"]) for r in rows], [(0, 0, 1), (0, 1, 0), (1, 0, 0), (0, 0, 1)])       # right both times, broken, fixed, wrong both times
+
+    def test_the_tables_show_median_and_mean_a_share_for_the_flags_and_the_paired_tests(self):
+        questions, systems, passages, vectors = self.fixtures()
+        rows = semantic.question_rows(questions, systems, "No retrieval", passages, vectors)
+        text, long_rows = semantic.build_tables(rows, ["No retrieval", "RAG"], "No retrieval", "RAG")
+        for title in ("Table A. Answer quality", "Table B. Context quality", "Table C. Consistency"):
+            self.assertIn(title, text)
+        self.assertIn("| Accuracy | 0.0% [0.0, 0.0] | 100.0% [100.0, 100.0] |", text)
+        self.assertIn("| Answer vs right option, cosine (the supervisor's definition) | 0.000 / 0.000 | 1.000 / 1.000 |", text)
+        self.assertIn("| Passages per question | - | 1.000 / 1.000 |", text)                       # no retrieval: a dash, not a zero
+        self.assertIn("(cell: median / mean)", text)
+        self.assertEqual(len([r for r in long_rows if r[1] == "Accuracy"]), 2)
+        self.assertEqual(semantic.accuracy_line(rows, ["No retrieval", "RAG"], "No retrieval"),
+                         "No retrieval: 0.0% [0.0, 79.3]\nRAG: 100.0% [20.7, 100.0], McNemar p 1.0000 against No retrieval (gained 1, lost 0)")
+
+    def test_the_files_hold_every_question_of_every_system_with_empty_cells_and_unix_line_ends(self):
+        questions, systems, passages, vectors = self.fixtures()
+        rows = semantic.question_rows(questions, systems, "No retrieval", passages, vectors)
+        with tempfile.TemporaryDirectory() as d:
+            paths = semantic.write_outputs(os.path.join(d, "out"), "base", rows, semantic.build_tables(rows, ["No retrieval", "RAG"], "No retrieval", "RAG")[1], "# tables")
+            with open(paths[0], "rb") as f:
+                raw = f.read()
+            self.assertNotIn(b"\r", raw)
+            lines = raw.decode("utf-8").split("\n")
+            self.assertEqual(lines[0].split(",")[:3], ["system", "question_id", "correct"])
+            self.assertEqual(len([line for line in lines[1:] if line]), 3)
+            first = dict(zip(lines[0].split(","), lines[1].split(",")))
+            self.assertEqual((first["system"], first["passages"], first["closed_cos"], first["correct"]), ("No retrieval", "", "", "0"))    # empty, not 0
+            self.assertTrue(Path(paths[1]).read_text(encoding="utf-8").startswith("table,measure,system,n,mean,median,mode,sd,q1,q3,iqr,min,max,ci_low,ci_high"))
+            self.assertEqual(Path(paths[2]).read_text(encoding="utf-8"), "# tables")
+
+    @NEEDS_NUMPY
+    def test_the_embeddings_are_kept_on_disk_so_that_a_stopped_run_asks_the_encoder_only_for_what_is_missing(self):
+        asked = []
+
+        def fake_loader():
+            def encode(texts):
+                asked.append(list(texts))
+                return [(3.0, 4.0) if t == "a" else (0.0, 2.0) for t in texts]
+            return encode
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(evaluate, "load_text_encoder", fake_loader):
+            first = semantic.Embedder(d, batch_size=1).vectors(["a", "b", "a"])
+            self.assertEqual(asked, [["a"], ["b"]])                                                    # one text once, in batches of one
+            self.assertAlmostEqual(float(first["a"][0]), 0.6, places=3)                               # scaled to length 1
+            self.assertAlmostEqual(float(first["b"][1]), 1.0, places=3)
+            again = semantic.Embedder(d).vectors(["a", "b", "c"])
+            self.assertEqual(asked[2:], [["c"]])                                                       # only the new text is encoded
+            self.assertEqual(sorted(again), ["a", "b", "c"])
+            self.assertEqual(semantic.Embedder(d, lexical=True).cache, {})                              # the lexical report reads nothing
+
+    def make_tree(self, d, stopped=False):
+        questions = [{"id": f"q{i}", "dataset": "medqa", "question": f"Which drug for case {i}?", "options": {"A": "aspirin", "B": "insulin"}, "answer": "A" if i % 2 == 0 else "B"}
+                     for i in range(6)]
+        qpath = write_questions(os.path.join(d, "data"), "medqa", questions, "validation")
+        for system, name, wrong_every in (("no_retrieval", "llama", 3), ("standard", "llama_standard_k1", 4), ("baseline", "llama_rag2_k32", 5), ("proposed", "llama_hybrid_k32", 6), ("proposed", "llama_merge_k32", 2)):
+            folder = os.path.join(d, "results", system, "medqa", "validation", name)
+            os.makedirs(folder)
+            write_json(os.path.join(folder, "run.json"), {"settings": {"system": system, "dataset": "medqa", "split": "validation", "questions_sha256": text_sha256(qpath), "model": "m"},
+                                                          "status": "stopped" if stopped and name.endswith("merge_k32") else "complete", "answered": 6, "of": 6})
+            records = []
+            for i, q in enumerate(questions):
+                letter = ("B" if q["answer"] == "A" else "A") if i % wrong_every == 0 else q["answer"]
+                records.append({"id": q["id"], "pred": letter, "raw_output": f"Reasoning about {q['options'][letter]} in case {i}.\nAnswer: {letter}", "tokens_in": 100 + i, "tokens_out": 20, "seconds": 1.0})
+            write_jsonl(os.path.join(folder, "predictions.jsonl"), records)
+
+    def test_the_command_writes_the_tables_and_the_rows_for_the_five_systems_and_refuses_a_missing_or_unfinished_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.make_tree(d)
+            args = ["--model", "llama", "--lexical-only", "--skip-passages", "--data", os.path.join(d, "data"), "--results", os.path.join(d, "results"), "--out", os.path.join(d, "out")]
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text):
+                semantic.metrics_report_main(args)
+            out = text.getvalue()
+            self.assertIn("# llama: medqa validation, 6 questions", out)
+            self.assertIn("Merge (k = 32): 50.0%", out)
+            self.assertIn("Table A. Answer quality", out)
+            self.assertTrue(os.path.isfile(os.path.join(d, "out", "medqa_validation_llama_lexical_per_question.csv")))
+            rows = Path(d, "out", "medqa_validation_llama_lexical_per_question.csv").read_text(encoding="utf-8").strip().split("\n")
+            self.assertEqual(len(rows), 1 + 5 * 6)                                                      # a header and 6 questions for each of the 5 systems
+        with tempfile.TemporaryDirectory() as d:
+            self.make_tree(d, stopped=True)
+            with self.assertRaises(SystemExit) as caught:
+                semantic.metrics_report_main(["--model", "llama", "--lexical-only", "--skip-passages", "--data", os.path.join(d, "data"), "--results", os.path.join(d, "results"),
+                                              "--out", os.path.join(d, "out")])
+            self.assertIn("stopped", str(caught.exception))
+            shutil.rmtree(os.path.join(d, "results", "standard"))
+            with self.assertRaises(SystemExit) as caught:
+                semantic.metrics_report_main(["--model", "llama", "--lexical-only", "--skip-passages", "--data", os.path.join(d, "data"), "--results", os.path.join(d, "results"),
+                                              "--out", os.path.join(d, "out")])
+            self.assertIn("is not there", str(caught.exception))
 
 
 class ShowAnswerTests(RunFixtures, unittest.TestCase):
