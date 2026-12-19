@@ -1,0 +1,131 @@
+table,measure,system,n,mean,median,mode,sd,q1,q3,iqr,min,max,ci_low,ci_high
+Table A. Answer quality,Accuracy,No retrieval,1272,0.813679,1.000000,1.000000,0.389518,1.000000,1.000000,0.000000,0,1,0.792453,0.835692
+Table A. Answer quality,Accuracy,Standard RAG (k = 1),1272,0.805031,1.000000,1.000000,0.396332,1.000000,1.000000,0.000000,0,1,0.783805,0.827044
+Table A. Answer quality,Accuracy,RAG² (k = 32),1272,0.861635,1.000000,1.000000,0.345418,1.000000,1.000000,0.000000,0,1,0.841981,0.880503
+Table A. Answer quality,Accuracy,Hybrid (k = 32),1272,0.865566,1.000000,1.000000,0.341252,1.000000,1.000000,0.000000,0,1,0.845912,0.884434
+Table A. Answer quality,Accuracy,Merge (k = 32),1272,0.871069,1.000000,1.000000,0.335255,1.000000,1.000000,0.000000,0,1,0.851415,0.889937
+Table A. Answer quality,"Answer vs right option, cosine (the supervisor's definition)",No retrieval,1272,0.937685,1.000000,1.025000,0.140830,1.000000,1.000000,0.000000,0.000000,1.000000,0.929322,0.945462
+Table A. Answer quality,"Answer vs right option, cosine (the supervisor's definition)",Standard RAG (k = 1),1272,0.932717,1.000000,1.025000,0.146574,1.000000,1.000000,0.000000,0.000000,1.000000,0.924117,0.941128
+Table A. Answer quality,"Answer vs right option, cosine (the supervisor's definition)",RAG² (k = 32),1272,0.954004,1.000000,1.025000,0.122327,1.000000,1.000000,0.000000,0.464916,1.000000,0.946940,0.960675
+Table A. Answer quality,"Answer vs right option, cosine (the supervisor's definition)",Hybrid (k = 32),1272,0.954200,1.000000,1.025000,0.122469,1.000000,1.000000,0.000000,0.464916,1.000000,0.947253,0.960883
+Table A. Answer quality,"Answer vs right option, cosine (the supervisor's definition)",Merge (k = 32),1272,0.956888,1.000000,1.025000,0.119267,1.000000,1.000000,0.000000,0.464916,1.000000,0.950112,0.963404
+Table A. Answer quality,"Answer vs right option, Jaccard",No retrieval,1272,0.833189,1.000000,1.025000,0.357415,1.000000,1.000000,0.000000,0.000000,1.000000,0.812802,0.852819
+Table A. Answer quality,"Answer vs right option, Jaccard",Standard RAG (k = 1),1272,0.822642,1.000000,1.025000,0.368071,1.000000,1.000000,0.000000,0.000000,1.000000,0.801945,0.843473
+Table A. Answer quality,"Answer vs right option, Jaccard",RAG² (k = 32),1272,0.874369,1.000000,1.025000,0.319879,1.000000,1.000000,0.000000,0.000000,1.000000,0.856072,0.892913
+Table A. Answer quality,"Answer vs right option, Jaccard",Hybrid (k = 32),1272,0.876254,1.000000,1.025000,0.319596,1.000000,1.000000,0.000000,0.000000,1.000000,0.857658,0.894604
+Table A. Answer quality,"Answer vs right option, Jaccard",Merge (k = 32),1272,0.883263,1.000000,1.025000,0.309754,1.000000,1.000000,0.000000,0.000000,1.000000,0.865231,0.900661
+Table A. Answer quality,"Answer vs right option, Jaro-Winkler",No retrieval,1272,0.922033,1.000000,1.025000,0.180683,1.000000,1.000000,0.000000,0.000000,1.000000,0.911242,0.932241
+Table A. Answer quality,"Answer vs right option, Jaro-Winkler",Standard RAG (k = 1),1272,0.918341,1.000000,1.025000,0.181077,1.000000,1.000000,0.000000,0.000000,1.000000,0.907759,0.928484
+Table A. Answer quality,"Answer vs right option, Jaro-Winkler",RAG² (k = 32),1272,0.941166,1.000000,1.025000,0.160955,1.000000,1.000000,0.000000,0.000000,1.000000,0.932594,0.949752
+Table A. Answer quality,"Answer vs right option, Jaro-Winkler",Hybrid (k = 32),1272,0.941771,1.000000,1.025000,0.160070,1.000000,1.000000,0.000000,0.000000,1.000000,0.932895,0.950475
+Table A. Answer quality,"Answer vs right option, Jaro-Winkler",Merge (k = 32),1272,0.946231,1.000000,1.025000,0.151911,1.000000,1.000000,0.000000,0.000000,1.000000,0.937829,0.954747
+Table A. Answer quality,"Explanation vs right option, cosine",No retrieval,1272,0.669822,0.672218,0.675000,0.067548,0.628032,0.714319,0.086287,0.474816,0.873357,0.666511,0.673421
+Table A. Answer quality,"Explanation vs right option, cosine",Standard RAG (k = 1),1272,0.673429,0.676675,0.675000,0.066147,0.631609,0.717653,0.086044,0.471727,0.874810,0.670220,0.676957
+Table A. Answer quality,"Explanation vs right option, cosine",RAG² (k = 32),1272,0.673450,0.676880,0.675000,0.069530,0.629304,0.721094,0.091790,0.463927,0.884391,0.670057,0.677178
+Table A. Answer quality,"Explanation vs right option, cosine",Hybrid (k = 32),1272,0.674298,0.676570,0.675000,0.069257,0.628722,0.718715,0.089993,0.444795,0.879369,0.670931,0.678009
+Table A. Answer quality,"Explanation vs right option, cosine",Merge (k = 32),1272,0.674887,0.679614,0.675000,0.069801,0.628391,0.721403,0.093012,0.454796,0.884435,0.671490,0.678548
+Table A. Answer quality,"Explanation vs right option, Jaccard",No retrieval,1272,0.023742,0.019417,0.025000,0.017501,0.013051,0.029412,0.016361,0.000000,0.146067,0.022826,0.024725
+Table A. Answer quality,"Explanation vs right option, Jaccard",Standard RAG (k = 1),1272,0.024248,0.019802,0.025000,0.018162,0.013311,0.029630,0.016318,0.000000,0.190476,0.023269,0.025269
+Table A. Answer quality,"Explanation vs right option, Jaccard",RAG² (k = 32),1272,0.023183,0.018987,0.025000,0.017896,0.012821,0.028262,0.015441,0.000000,0.217949,0.022204,0.024156
+Table A. Answer quality,"Explanation vs right option, Jaccard",Hybrid (k = 32),1272,0.023292,0.019048,0.025000,0.017839,0.012903,0.028169,0.015266,0.000000,0.223684,0.022319,0.024270
+Table A. Answer quality,"Explanation vs right option, Jaccard",Merge (k = 32),1272,0.023492,0.019231,0.025000,0.018185,0.012987,0.028777,0.015790,0.000000,0.236111,0.022497,0.024495
+Table A. Answer quality,"Explanation vs chosen option, cosine",No retrieval,1271,0.675122,0.676212,0.675000,0.065947,0.635762,0.717665,0.081903,0.467551,0.875386,0.671839,0.678699
+Table A. Answer quality,"Explanation vs chosen option, cosine",Standard RAG (k = 1),1271,0.678552,0.681844,0.675000,0.064523,0.640225,0.721538,0.081313,0.462969,0.874810,0.675293,0.682085
+Table A. Answer quality,"Explanation vs chosen option, cosine",RAG² (k = 32),1272,0.677591,0.679372,0.675000,0.067658,0.634957,0.722303,0.087346,0.470098,0.884391,0.674283,0.681227
+Table A. Answer quality,"Explanation vs chosen option, cosine",Hybrid (k = 32),1272,0.678680,0.680176,0.675000,0.067173,0.635816,0.722874,0.087058,0.444795,0.879369,0.675377,0.682310
+Table A. Answer quality,"Explanation vs chosen option, cosine",Merge (k = 32),1272,0.678588,0.682332,0.675000,0.068407,0.633822,0.723314,0.089492,0.476674,0.884435,0.675250,0.682206
+Table A. Answer quality,"Explanation vs chosen option, Jaccard",No retrieval,1271,0.024051,0.019608,0.025000,0.017887,0.013072,0.029412,0.016340,0.000000,0.146067,0.023137,0.025061
+Table A. Answer quality,"Explanation vs chosen option, Jaccard",Standard RAG (k = 1),1271,0.024395,0.020270,0.025000,0.018405,0.013245,0.029521,0.016276,0.000000,0.190476,0.023448,0.025433
+Table A. Answer quality,"Explanation vs chosen option, Jaccard",RAG² (k = 32),1272,0.023458,0.019231,0.025000,0.018149,0.013072,0.028189,0.015117,0.000000,0.217949,0.022474,0.024454
+Table A. Answer quality,"Explanation vs chosen option, Jaccard",Hybrid (k = 32),1272,0.023438,0.019355,0.025000,0.018047,0.012987,0.028319,0.015332,0.000000,0.223684,0.022460,0.024435
+Table A. Answer quality,"Explanation vs chosen option, Jaccard",Merge (k = 32),1272,0.023692,0.019481,0.025000,0.018333,0.013333,0.028846,0.015513,0.000000,0.236111,0.022695,0.024708
+Table A. Answer quality,Explanation closest to the right option (selection accuracy),No retrieval,1272,0.430818,0.000000,0.000000,0.495385,0.000000,1.000000,1.000000,0,1,0.401730,0.457547
+Table A. Answer quality,Explanation closest to the right option (selection accuracy),Standard RAG (k = 1),1272,0.430031,0.000000,0.000000,0.495275,0.000000,1.000000,1.000000,0,1,0.400943,0.456761
+Table A. Answer quality,Explanation closest to the right option (selection accuracy),RAG² (k = 32),1272,0.453616,0.000000,0.000000,0.498040,0.000000,1.000000,1.000000,0,1,0.424528,0.479560
+Table A. Answer quality,Explanation closest to the right option (selection accuracy),Hybrid (k = 32),1272,0.452044,0.000000,0.000000,0.497891,0.000000,1.000000,1.000000,0,1,0.422956,0.477987
+Table A. Answer quality,Explanation closest to the right option (selection accuracy),Merge (k = 32),1272,0.469340,0.000000,0.000000,0.499255,0.000000,1.000000,1.000000,0,1,0.441038,0.496069
+Table B. Context quality (passages given to the answer),Passages per question,No retrieval,0,,,,,,,,,,,
+Table B. Context quality (passages given to the answer),Passages per question,Standard RAG (k = 1),1272,1.000000,1.000000,1.000000,0.000000,1.000000,1.000000,0.000000,1,1,1.000000,1.000000
+Table B. Context quality (passages given to the answer),Passages per question,RAG² (k = 32),1272,31.998428,32.000000,32.000000,0.039637,32.000000,32.000000,0.000000,31,32,31.996069,32.000000
+Table B. Context quality (passages given to the answer),Passages per question,Hybrid (k = 32),1272,31.999214,32.000000,32.000000,0.028039,32.000000,32.000000,0.000000,31,32,31.997642,32.000000
+Table B. Context quality (passages given to the answer),Passages per question,Merge (k = 32),1272,31.999214,32.000000,32.000000,0.028039,32.000000,32.000000,0.000000,31,32,31.997642,32.000000
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, cosine, mean",No retrieval,0,,,,,,,,,,,
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, cosine, mean",Standard RAG (k = 1),1272,0.720720,0.725822,0.725000,0.057185,0.690339,0.759525,0.069186,0.449634,0.866994,0.717874,0.723766
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, cosine, mean",RAG² (k = 32),1272,0.710750,0.712417,0.725000,0.033000,0.691089,0.733222,0.042133,0.574038,0.803388,0.709092,0.712533
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, cosine, mean",Hybrid (k = 32),1272,0.721222,0.722511,0.725000,0.031622,0.702208,0.743013,0.040805,0.587421,0.807396,0.719663,0.722933
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, cosine, mean",Merge (k = 32),1272,0.710228,0.712474,0.725000,0.032049,0.690355,0.731812,0.041457,0.584551,0.814286,0.708626,0.711954
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, cosine, best",No retrieval,0,,,,,,,,,,,
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, cosine, best",Standard RAG (k = 1),1272,0.720720,0.725822,0.725000,0.057185,0.690339,0.759525,0.069186,0.449634,0.866994,0.717874,0.723766
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, cosine, best",RAG² (k = 32),1272,0.780326,0.781036,0.775000,0.033253,0.759699,0.802382,0.042683,0.656617,0.875649,0.778656,0.782120
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, cosine, best",Hybrid (k = 32),1272,0.789281,0.789857,0.775000,0.031450,0.769755,0.810304,0.040549,0.650603,0.887675,0.787718,0.790981
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, cosine, best",Merge (k = 32),1272,0.783267,0.783626,0.775000,0.032572,0.762898,0.804590,0.041692,0.622914,0.911408,0.781654,0.785029
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, Jaccard, mean",No retrieval,0,,,,,,,,,,,
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, Jaccard, mean",Standard RAG (k = 1),1272,0.064101,0.060690,0.055000,0.029788,0.043080,0.081519,0.038439,0.000000,0.178771,0.062586,0.065681
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, Jaccard, mean",RAG² (k = 32),1272,0.043661,0.042456,0.035000,0.013344,0.034223,0.052030,0.017808,0.011975,0.100853,0.042990,0.044378
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, Jaccard, mean",Hybrid (k = 32),1272,0.045513,0.044363,0.045000,0.013493,0.036328,0.053770,0.017442,0.012282,0.117315,0.044832,0.046239
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, Jaccard, mean",Merge (k = 32),1272,0.043942,0.043100,0.045000,0.013134,0.034919,0.051614,0.016695,0.011640,0.132857,0.043285,0.044670
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, Jaccard, best",No retrieval,0,,,,,,,,,,,
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, Jaccard, best",Standard RAG (k = 1),1272,0.064101,0.060690,0.055000,0.029788,0.043080,0.081519,0.038439,0.000000,0.178771,0.062586,0.065681
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, Jaccard, best",RAG² (k = 32),1272,0.090843,0.088235,0.085000,0.024916,0.073668,0.106209,0.032540,0.032680,0.202970,0.089566,0.092204
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, Jaccard, best",Hybrid (k = 32),1272,0.093625,0.090909,0.085000,0.025474,0.075421,0.108538,0.033117,0.037500,0.222222,0.092344,0.094959
+Table B. Context quality (passages given to the answer),"Context relevance: question vs passage, Jaccard, best",Merge (k = 32),1272,0.092416,0.089744,0.085000,0.024638,0.075591,0.107914,0.032323,0.034783,0.196970,0.091171,0.093740
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, cosine, mean",No retrieval,0,,,,,,,,,,,
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, cosine, mean",Standard RAG (k = 1),1272,0.742810,0.746425,0.725000,0.068212,0.701394,0.789198,0.087805,0.441890,0.932388,0.739362,0.746484
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, cosine, mean",RAG² (k = 32),1272,0.774879,0.776220,0.775000,0.026542,0.758590,0.793376,0.034786,0.674534,0.854510,0.773588,0.776317
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, cosine, mean",Hybrid (k = 32),1272,0.787105,0.787921,0.775000,0.023418,0.772453,0.803045,0.030591,0.690740,0.855556,0.785922,0.788376
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, cosine, mean",Merge (k = 32),1272,0.775404,0.775174,0.775000,0.024424,0.759702,0.792569,0.032866,0.674240,0.850638,0.774192,0.776725
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, cosine, best",No retrieval,0,,,,,,,,,,,
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, cosine, best",Standard RAG (k = 1),1272,0.742810,0.746425,0.725000,0.068212,0.701394,0.789198,0.087805,0.441890,0.932388,0.739362,0.746484
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, cosine, best",RAG² (k = 32),1272,0.847734,0.848321,0.825000,0.027110,0.830164,0.865785,0.035621,0.746042,0.942826,0.846393,0.849200
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, cosine, best",Hybrid (k = 32),1272,0.852408,0.852667,0.875000,0.024610,0.836106,0.869029,0.032923,0.760843,0.930955,0.851212,0.853745
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, cosine, best",Merge (k = 32),1272,0.848991,0.849339,0.825000,0.025796,0.831994,0.865584,0.033591,0.753421,0.931580,0.847739,0.850390
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, Jaccard, mean",No retrieval,0,,,,,,,,,,,
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, Jaccard, mean",Standard RAG (k = 1),1272,0.075614,0.068457,0.065000,0.042036,0.048387,0.092079,0.043692,0.004739,0.353741,0.073447,0.077940
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, Jaccard, mean",RAG² (k = 32),1272,0.086397,0.085533,0.085000,0.016582,0.075739,0.096032,0.020293,0.032851,0.221481,0.085552,0.087310
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, Jaccard, mean",Hybrid (k = 32),1272,0.088256,0.087384,0.085000,0.015814,0.077710,0.097821,0.020111,0.038507,0.195448,0.087453,0.089091
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, Jaccard, mean",Merge (k = 32),1272,0.085718,0.084423,0.085000,0.015069,0.075922,0.094309,0.018387,0.042185,0.178286,0.084957,0.086519
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, Jaccard, best",No retrieval,0,,,,,,,,,,,
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, Jaccard, best",Standard RAG (k = 1),1272,0.075614,0.068457,0.065000,0.042036,0.048387,0.092079,0.043692,0.004739,0.353741,0.073447,0.077940
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, Jaccard, best",RAG² (k = 32),1272,0.152158,0.147402,0.135000,0.033726,0.128858,0.170340,0.041482,0.068493,0.373626,0.150418,0.153983
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, Jaccard, best",Hybrid (k = 32),1272,0.152956,0.148339,0.135000,0.032402,0.130119,0.170588,0.040469,0.074713,0.347107,0.151271,0.154733
+Table B. Context quality (passages given to the answer),"Grounding: explanation vs passage, Jaccard, best",Merge (k = 32),1272,0.151298,0.147059,0.135000,0.031284,0.129310,0.167753,0.038442,0.076555,0.317073,0.149685,0.152969
+Table C. Consistency with the no-retrieval answer and cost,"Explanation vs no-retrieval explanation, cosine",No retrieval,0,,,,,,,,,,,
+Table C. Consistency with the no-retrieval answer and cost,"Explanation vs no-retrieval explanation, cosine",Standard RAG (k = 1),1272,0.959818,0.963333,0.975000,0.019524,0.950834,0.973403,0.022569,0.850212,0.993289,0.958841,0.960861
+Table C. Consistency with the no-retrieval answer and cost,"Explanation vs no-retrieval explanation, cosine",RAG² (k = 32),1272,0.953946,0.956679,0.975000,0.018396,0.943419,0.967504,0.024085,0.877623,0.992744,0.953029,0.954939
+Table C. Consistency with the no-retrieval answer and cost,"Explanation vs no-retrieval explanation, cosine",Hybrid (k = 32),1272,0.954740,0.957492,0.975000,0.017950,0.944619,0.967974,0.023354,0.881922,0.990843,0.953853,0.955692
+Table C. Consistency with the no-retrieval answer and cost,"Explanation vs no-retrieval explanation, cosine",Merge (k = 32),1272,0.954857,0.957436,0.975000,0.018592,0.944630,0.968449,0.023819,0.860262,0.990017,0.953933,0.955848
+Table C. Consistency with the no-retrieval answer and cost,"Explanation vs no-retrieval explanation, Jaccard",No retrieval,0,,,,,,,,,,,
+Table C. Consistency with the no-retrieval answer and cost,"Explanation vs no-retrieval explanation, Jaccard",Standard RAG (k = 1),1272,0.529565,0.527935,0.525000,0.087247,0.471486,0.584751,0.113265,0.246914,0.865385,0.525264,0.534273
+Table C. Consistency with the no-retrieval answer and cost,"Explanation vs no-retrieval explanation, Jaccard",RAG² (k = 32),1272,0.467088,0.465583,0.475000,0.073537,0.416166,0.514641,0.098476,0.245033,0.753623,0.463455,0.471019
+Table C. Consistency with the no-retrieval answer and cost,"Explanation vs no-retrieval explanation, Jaccard",Hybrid (k = 32),1272,0.466981,0.465197,0.475000,0.072660,0.418995,0.513931,0.094935,0.245399,0.764706,0.463344,0.470868
+Table C. Consistency with the no-retrieval answer and cost,"Explanation vs no-retrieval explanation, Jaccard",Merge (k = 32),1272,0.468673,0.466667,0.475000,0.071558,0.417617,0.516751,0.099134,0.281081,0.721893,0.465152,0.472560
+Table C. Consistency with the no-retrieval answer and cost,Same answer letter as no retrieval,No retrieval,0,,,,,,,,,,,
+Table C. Consistency with the no-retrieval answer and cost,Same answer letter as no retrieval,Standard RAG (k = 1),1272,0.855346,1.000000,1.000000,0.351890,1.000000,1.000000,0.000000,0,1,0.834906,0.875000
+Table C. Consistency with the no-retrieval answer and cost,Same answer letter as no retrieval,RAG² (k = 32),1272,0.855346,1.000000,1.000000,0.351890,1.000000,1.000000,0.000000,0,1,0.834906,0.875000
+Table C. Consistency with the no-retrieval answer and cost,Same answer letter as no retrieval,Hybrid (k = 32),1272,0.864780,1.000000,1.000000,0.342093,1.000000,1.000000,0.000000,0,1,0.845126,0.883648
+Table C. Consistency with the no-retrieval answer and cost,Same answer letter as no retrieval,Merge (k = 32),1272,0.861635,1.000000,1.000000,0.345418,1.000000,1.000000,0.000000,0,1,0.841981,0.880503
+Table C. Consistency with the no-retrieval answer and cost,Answers fixed by retrieval,No retrieval,0,,,,,,,,,,,
+Table C. Consistency with the no-retrieval answer and cost,Answers fixed by retrieval,Standard RAG (k = 1),1272,0.056604,0.000000,0.000000,0.231175,0.000000,0.000000,0.000000,0,1,0.044811,0.069969
+Table C. Consistency with the no-retrieval answer and cost,Answers fixed by retrieval,RAG² (k = 32),1272,0.084906,0.000000,0.000000,0.278851,0.000000,0.000000,0.000000,0,1,0.070755,0.101415
+Table C. Consistency with the no-retrieval answer and cost,Answers fixed by retrieval,Hybrid (k = 32),1272,0.084119,0.000000,0.000000,0.277676,0.000000,0.000000,0.000000,0,1,0.070755,0.100629
+Table C. Consistency with the no-retrieval answer and cost,Answers fixed by retrieval,Merge (k = 32),1272,0.089623,0.000000,0.000000,0.285753,0.000000,0.000000,0.000000,0,1,0.074686,0.106918
+Table C. Consistency with the no-retrieval answer and cost,Answers broken by retrieval,No retrieval,0,,,,,,,,,,,
+Table C. Consistency with the no-retrieval answer and cost,Answers broken by retrieval,Standard RAG (k = 1),1272,0.065252,0.000000,0.000000,0.247066,0.000000,0.000000,0.000000,0,1,0.052673,0.079403
+Table C. Consistency with the no-retrieval answer and cost,Answers broken by retrieval,RAG² (k = 32),1272,0.036950,0.000000,0.000000,0.188712,0.000000,0.000000,0.000000,0,1,0.027516,0.047956
+Table C. Consistency with the no-retrieval answer and cost,Answers broken by retrieval,Hybrid (k = 32),1272,0.032233,0.000000,0.000000,0.176687,0.000000,0.000000,0.000000,0,1,0.022799,0.042453
+Table C. Consistency with the no-retrieval answer and cost,Answers broken by retrieval,Merge (k = 32),1272,0.032233,0.000000,0.000000,0.176687,0.000000,0.000000,0.000000,0,1,0.022799,0.042453
+Table C. Consistency with the no-retrieval answer and cost,Tokens in,No retrieval,1272,269.097484,257.500000,227.000000,75.482075,217.000000,308.250000,91.250000,112,649,265.246069,273.228774
+Table C. Consistency with the no-retrieval answer and cost,Tokens in,Standard RAG (k = 1),1272,466.044811,454.000000,436.000000,82.822602,408.750000,508.000000,99.250000,248,858,461.828616,470.604560
+Table C. Consistency with the no-retrieval answer and cost,Tokens in,RAG² (k = 32),1272,5953.146226,5950.500000,5616.000000,343.907404,5725.750000,6172.000000,446.250000,4866,7139,5936.088050,5971.734277
+Table C. Consistency with the no-retrieval answer and cost,Tokens in,Hybrid (k = 32),1272,6018.637579,6015.500000,5916.000000,339.303749,5802.750000,6237.250000,434.500000,4918,7298,6002.150157,6036.722484
+Table C. Consistency with the no-retrieval answer and cost,Tokens in,Merge (k = 32),1272,5880.963050,5867.000000,5710.000000,336.855299,5661.500000,6092.500000,431.000000,4519,7146,5864.047170,5898.880503
+Table C. Consistency with the no-retrieval answer and cost,Tokens out,No retrieval,1272,502.889151,490.000000,471.000000,120.378041,423.000000,565.000000,142.000000,250,2048,496.794025,509.113208
+Table C. Consistency with the no-retrieval answer and cost,Tokens out,Standard RAG (k = 1),1272,484.877358,472.000000,450.000000,109.594542,412.000000,542.250000,130.250000,214,2048,479.349843,490.729560
+Table C. Consistency with the no-retrieval answer and cost,Tokens out,RAG² (k = 32),1272,552.753931,542.000000,535.000000,116.308010,478.000000,610.250000,132.250000,285,1503,546.820755,559.100629
+Table C. Consistency with the no-retrieval answer and cost,Tokens out,Hybrid (k = 32),1272,546.825472,536.500000,508.000000,110.289253,469.000000,610.000000,141.000000,265,1290,541.266509,552.634434
+Table C. Consistency with the no-retrieval answer and cost,Tokens out,Merge (k = 32),1272,546.581761,534.000000,511.000000,109.876440,468.000000,611.000000,143.000000,292,1206,540.961478,552.555818
+Table C. Consistency with the no-retrieval answer and cost,Seconds (answer call),No retrieval,1272,11.721289,10.865000,9.400000,4.205916,9.017500,13.395000,4.377500,5.050000,38.440000,11.499387,11.954678
+Table C. Consistency with the no-retrieval answer and cost,Seconds (answer call),Standard RAG (k = 1),1272,11.471195,10.640000,8.060000,4.115335,8.547500,13.680000,5.132500,3.190000,29.130000,11.264929,11.695550
+Table C. Consistency with the no-retrieval answer and cost,Seconds (answer call),RAG² (k = 32),1272,19.546101,17.605000,17.210000,7.143687,14.377500,23.165000,8.787500,6.900000,60.690000,19.177830,19.944709
+Table C. Consistency with the no-retrieval answer and cost,Seconds (answer call),Hybrid (k = 32),1272,18.201108,16.790000,10.780000,7.415562,12.757500,21.940000,9.182500,5.640000,54.920000,17.820173,18.608302
+Table C. Consistency with the no-retrieval answer and cost,Seconds (answer call),Merge (k = 32),1272,15.888585,13.545000,6.510000,8.209478,9.755000,20.555000,10.800000,4.520000,61.060000,15.462107,16.348050
