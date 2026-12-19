@@ -482,7 +482,7 @@ def retrieve_main(argv=None):
                     "each source; medcpt.baseline keeps the whole re-ranked pool, so every smaller k is chosen from it as the authors' code does)")
     ap.add_argument("--limit", type=int, help="only the first N questions (a quick check; the files then say so)")
     ap.add_argument("--batch-size", type=int, default=32, help="questions encoded together")
-    ap.add_argument("--backend", default="numpy", choices=("numpy", "faiss"), help="the exact search of the chunks: numpy (default) or a FAISS flat inner-product index (needs faiss-cpu; `vector-index-check` shows that it finds the same chunks)")
+    ap.add_argument("--backend", default="faiss", choices=("numpy", "faiss"), help="the exact search of the chunks: a FAISS flat inner-product index (default; built once on the first search, needs faiss-cpu) or numpy (the reference of the earlier runs; `vector-index-check` compares the two)")
     ap.add_argument("--rationales", help="for every method made from the model's reasoning (rat, baseline, stepdownpool): the predictions.jsonl of a finished closed-book run whose replies are the queries")
     ap.add_argument("--subqueries", help="for medcpt.stepdownpool and hybrid.stepdownpool: the predictions.jsonl of a finished subqueries run of the same model; each sub-query is searched next to the reasoning")
     ap.add_argument("--data", default="data")

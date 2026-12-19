@@ -1,7 +1,7 @@
 """FAISS as the vector index of the library: the same exact inner-product search as `retriever.dense_search`, through a standard tool (free; needs `pip install faiss-cpu`).
 
   python -m src.main vector-index-check [--queries 500] [--k 32] [--seed 0] [--rebuild] [--data data]
-  python -m src.main retrieve --backend faiss ...        (the search of retrieve through FAISS; the default is still the NumPy search)
+  python -m src.main retrieve --backend faiss ...        (the search of retrieve; FAISS is the default since 2026-12-19, --backend numpy is the earlier reference search)
 
 An index is a flat index with 16-bit storage and the inner-product measure (faiss IndexScalarQuantizer, QT_fp16, METRIC_INNER_PRODUCT): the embedding files are already stored as
 float16, so nothing is rounded, and the search is exact (every chunk is compared with every query, no approximation, no clustering of the vectors). One index is kept for each
@@ -26,7 +26,7 @@ def faiss_module():
     try:
         import faiss
     except ImportError:
-        raise SystemExit("faiss is not installed: run  .venv\\Scripts\\python.exe -m pip install faiss-cpu  (or use the default NumPy search without --backend faiss)") from None
+        raise SystemExit("faiss is not installed: run  .venv\\Scripts\\python.exe -m pip install faiss-cpu  (or use --backend numpy)") from None
     return faiss
 
 

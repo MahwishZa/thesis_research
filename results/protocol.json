@@ -74,7 +74,7 @@
     "leakage_check": "check-leakage is run again on this library before any experiment"
   },
   "retrieval": {
-    "retriever": "MedCPT (article encoder, query encoder at 512 tokens as the authors' code, cross-encoder), exact inner-product search (the reference is the NumPy search of src/retrieval/retriever.py; a FAISS flat inner-product index with 16-bit storage is available with retrieve --backend faiss and was checked against it on 2,000 searches of random query vectors on 2026-12-19: the same chunks as a set in 1,997, in the same order in 1,973, largest score difference 1.2e-5, about ten times slower, so every saved search uses the NumPy search); no other retriever is searched for",
+    "retriever": "MedCPT (article encoder, query encoder at 512 tokens as the authors' code, cross-encoder), exact inner-product search (FAISS flat inner-product index with 16-bit storage, the vector database of the study since 2026-12-19; every saved search and run of this report was made before that with the NumPy search of src/retrieval/retriever.py, available as retrieve --backend numpy; the two were compared on 2,000 searches of random query vectors on 2026-12-19: the same chunks as a set in 1,997, in the same order in 1,973, largest score difference 1.2e-5; FAISS is about ten times slower); no other retriever is searched for",
     "k_candidates": [
       1,
       2,

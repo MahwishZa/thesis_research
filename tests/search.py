@@ -274,10 +274,10 @@ class FaissIndexTests(Library):
         shutil.copytree(self.d, other)
         try:
             with mock.patch.object(vector_index, "faiss_search", wraps=vector_index.faiss_search) as spy:
-                search(self.d, "--method", "medcpt", "--k", "3")
-                self.assertEqual(spy.call_count, 0)                                          # the default search is NumPy
-                search(other, "--method", "medcpt", "--k", "3", "--backend", "faiss")
-                self.assertGreater(spy.call_count, 0)                                        # and --backend faiss uses the FAISS index
+                search(self.d, "--method", "medcpt", "--k", "3", "--backend", "numpy")
+                self.assertEqual(spy.call_count, 0)                                          # --backend numpy is the reference search
+                search(other, "--method", "medcpt", "--k", "3")
+                self.assertGreater(spy.call_count, 0)                                        # and the default uses the FAISS index
             scores = lambda d, method: [[round(h["score"], 3) for h in r["hits"]] for r in read_jsonl(os.path.join(retriever.search_folder(d, "medqa", method), "validation.jsonl"))]      # noqa: E731
             self.assertEqual(scores(self.d, "medcpt"), scores(other, "medcpt"))
             self.assertEqual(read_json(os.path.join(search_dir(other, "medcpt"), "validation.json"))["search_backend"], "faiss")
@@ -573,7 +573,7 @@ class SearchCommandTests(Library):
             retriever.load_hits(self.d, "medqa", "medcpt", "validation", 4)
 
     def test_retrieve_writes_the_hits_and_what_they_are_made_from_and_searches_the_test_split_only_whole(self):
-        search(self.d, "--method", "medcpt", "--k", "3")
+        search(self.d, "--method", "medcpt", "--k", "3", "--backend", "numpy")      # the fixture has tied scores: the reference order of ties is the NumPy one (FAISS is checked in FaissIndexTests)
         hits = self.retrieved("medcpt")
         self.assertEqual([h["id"] for h in hits], [q["id"] for q in QUESTIONS[:len(SEARCH_QUERIES)]])
         self.assertEqual([[x["id"] for x in h["hits"]] for h in hits], [expected_hits(q, 3) for q in SEARCH_QUERIES])
