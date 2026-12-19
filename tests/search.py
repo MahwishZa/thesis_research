@@ -228,6 +228,19 @@ class FaissIndexTests(Library):
         exact = retriever.dense_search(path, np.array([[1, 0]], np.float32), 6)[0]
         self.assertEqual(rows[0].tolist(), exact[0].tolist())
 
+    def test_a_forced_rebuild_that_is_cut_off_leaves_no_record_so_the_half_written_index_is_never_read(self):
+        vector_index.load_index(self.path)
+        _, record = vector_index.index_files(self.path, 0, 200)
+        self.assertTrue(os.path.isfile(record))
+        vector_index._CACHE.clear()
+        with mock.patch.object(vector_index.faiss_module(), "write_index", side_effect=OSError("cut off")):
+            with self.assertRaises(OSError):
+                vector_index.load_index(self.path, rebuild=True)
+        self.assertFalse(os.path.isfile(record))
+        vector_index._CACHE.clear()
+        self.assertEqual(vector_index.load_index(self.path).ntotal, 200)               # the next call builds it again, whole
+        self.assertTrue(os.path.isfile(record))
+
     def test_the_index_is_saved_read_again_and_made_again_when_the_embeddings_change(self):
         np = self.np
         vector_index.faiss_search(self.path, self.queries, 3)

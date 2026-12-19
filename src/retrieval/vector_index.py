@@ -79,6 +79,8 @@ def load_index(matrix_path, start=0, stop=None, block=100_000, rebuild=False, lo
         started = time.time()
         index = build_index(matrix_path, start, stop, block)
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.isfile(record):
+            os.remove(record)                      # the record is written last: an index file without a record (a write that was cut off) is never read
         faiss.write_index(index, path)
         with open(record, "w", encoding="utf-8", newline="\n") as f:
             json.dump({"matrix": matrix_stamp(matrix_path), "rows": [start, stop], "faiss": faiss.__version__,
