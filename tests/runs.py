@@ -1552,6 +1552,90 @@ class SelectiveCheckTests(unittest.TestCase):
         self.assertEqual(selective.auroc_interval([0.5] * 40, correct)[0], 0.5)                        # all signals equal: ties count half
         self.assertEqual(selective.auroc_interval([1.0, 0.0], [True, True])[0], None)               # only right answers: no AUROC
 
+    def test_the_cheapest_runs_come_first_and_a_run_of_unknown_cost_comes_last(self):
+        self.assertEqual(selective.order_cheapest({"a": 3000, "b": None, "c": 1000, "d": 1000, "e": 20.5}), ["e", "c", "d", "a", "b"])
+
+    def test_the_evidence_of_an_answer_is_how_often_the_passages_name_the_chosen_option_against_the_others(self):
+        options = {"A": "Aspirin", "B": "Insulin", "C": "Heparin"}
+        texts = ["Aspirin helps.", "Aspirin and insulin.", "Nothing here."]
+        got = selective.evidence_features(options, "A", texts, [0.9, 0.5, -1.0])
+        self.assertEqual((got["named"], got["alone"], got["top"]), (1, 0, 0.9))
+        self.assertAlmostEqual(got["support"], 1 / 3)                            # chosen option in 2 passages, the most another option gets is 1, over 3 passages
+        self.assertAlmostEqual(got["mean"], 0.4 / 3)
+        alone = selective.evidence_features(options, "C", ["Heparin is given.", "Nothing."], [1.0, 0.0])
+        self.assertEqual((alone["named"], alone["alone"], alone["support"]), (1, 1, 0.5))
+        wrong = selective.evidence_features(options, None, texts, None)            # no readable letter: nothing supports it
+        self.assertEqual((wrong["named"], wrong["alone"], wrong["top"], wrong["mean"]), (0, 0, None, None))
+        self.assertAlmostEqual(wrong["support"], -2 / 3)
+        self.assertEqual(selective.evidence_features(options, "A", [], [])["support"], 0.0)       # no passages: no support either way
+        self.assertEqual(selective.evidence_features(options, "A", ["Insulin."], [None])["top"], None)
+
+    def test_ranks_are_between_zero_and_one_and_equal_values_share_a_rank(self):
+        self.assertEqual(selective.ranks_01([3, 1, 1, 2]), [1.0, 0.375, 0.375, 0.75])
+
+    def test_the_auroc_difference_is_zero_for_the_same_signal_and_positive_for_a_better_one(self):
+        correct = [True, False] * 20
+        perfect = [1.0 if c else 0.0 for c in correct]
+        blind = [(i * 7) % 5 for i in range(40)]
+        self.assertEqual(selective.auroc_difference(perfect, perfect, correct), (0.0, 0.0, 0.0))
+        diff, low, high = selective.auroc_difference(perfect, blind, correct)
+        self.assertGreater(diff, 0.3)
+        self.assertGreater(low, 0.0)
+        self.assertLessEqual(low, diff)
+        self.assertGreaterEqual(high, diff)
+        self.assertEqual(selective.auroc_difference(perfect, blind, [True] * 40), (None, None, None))
+
+    def test_the_evidence_signals_leave_out_questions_without_passages_a_pool_or_short_options(self):
+        questions = [{"id": "q1", "options": {"A": "Aspirin", "B": "Insulin"}, "answer": "A"}, {"id": "q2", "options": {"A": "Aspirin", "B": "Insulin"}, "answer": "B"},
+                     {"id": "q3", "options": {"A": "Aspirin", "B": "Insulin"}, "answer": "A"},
+                     {"id": "q4", "options": {"A": "one two three four five six", "B": "Insulin"}, "answer": "A"}]
+        final = {"q1": "A", "q2": "A", "q3": "A", "q4": "A"}
+        contexts = {"q1": ["p1", "p2"], "q2": ["p2"], "q4": ["p1"]}                  # q3 got no passages
+        pools = {"q1": [{"id": "p1", "score": 0.7}, {"id": "p2", "score": -0.2}], "q2": [{"id": "p2", "score": -0.2}], "q4": [{"id": "p1", "score": 0.7}]}
+        passages = {"p1": "Aspirin is the first line.", "p2": "Insulin is for diabetes."}
+        features, scored = selective.evidence_signals(questions, final, contexts, pools, passages)
+        self.assertEqual(sorted(features), [0, 1])                                  # q3 has no passages, q4's option is too long for the string test
+        self.assertTrue(scored)
+        self.assertEqual((features[0]["named"], features[0]["top"]), (1, 0.7))
+        self.assertEqual((features[1]["named"], features[1]["support"]), (0, -1.0))
+        pools["q2"] = [{"id": "p2"}]                                                  # a hit without a score
+        self.assertFalse(selective.evidence_signals(questions, final, contexts, pools, passages)[1])
+
+    def test_the_cheap_voting_family_takes_the_cheapest_runs_first_and_counts_their_tokens(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, tokens in (("a", 3000), ("b", 1000), ("c", 2000)):
+                os.makedirs(os.path.join(d, name))
+                write_json(os.path.join(d, name, "report.json"), {"mean_tokens": tokens})
+            final = {"q1": "A", "q2": "B"}
+            closed = {"q1": "A", "q2": "A"}
+            runs = {"x/a": (os.path.join(d, "a"), {"q1": "B", "q2": "B"}), "x/b": (os.path.join(d, "b"), {"q1": "A", "q2": "A"}), "x/c": (os.path.join(d, "c"), {"q1": "A", "q2": "B"})}
+            signals, order = selective.cheap_signals(final, closed, runs, ["q1", "q2"], 100)
+            self.assertEqual(order, ["x/b", "x/c", "x/a"])
+            self.assertEqual(signals["cheap vote: closed-book + 1 cheapest"], ([1.0, 0.0], 1100))                        # closed-book and b vs the final letters: q1 both, q2 neither
+            self.assertEqual(signals["cheap vote: closed-book + 2 cheapest"], ([1.0, 1 / 3], 3100))                      # c adds a vote for q1 and for q2
+            self.assertEqual(signals["cheap vote: closed-book + 3 cheapest"], ([0.75, 0.5], 6100))                       # a gives q1 B and q2 B
+            self.assertEqual(len(signals), 3)
+
+    def test_the_combined_signals_put_closed_book_agreement_first_and_the_evidence_second(self):
+        cb = [1.0, 0.0, 1.0]
+        features = {0: {"named": 1, "support": 0.5, "top": 0.2}, 1: {"named": 1, "support": 1.0, "top": 0.9}, 2: {"named": 0, "support": -1.0, "top": 0.5}}
+        out = selective.combined_signals(cb, features, [0, 1, 2], True, 700)
+        self.assertEqual(out["closed-book AND named"], ([1.0, 0.0, 0.0], 700))                                           # closed-book agrees AND the option is named
+        self.assertEqual(out["closed-book, then support margin"], ([2.75, 1.0, 2.0], 700))                              # 2 * 1 + (0.5 + 1) / 2; 0 + 1; 2 + 0
+        self.assertEqual(out["closed-book, then top score"], ([2 + 1 / 3, 1.0, 2 + 2 / 3], 700))                          # the rank of the top score among three: 1/3, 1, 2/3
+        self.assertNotIn("closed-book, then top score", selective.combined_signals(cb, features, [0, 1, 2], False, 700))
+        self.assertEqual(selective.combined_signals(cb, features, [2], True, 700)["closed-book AND named"][0], [0.0])      # only the chosen questions
+
+    def test_the_auroc_inside_a_group_uses_only_the_questions_of_that_group(self):
+        values = [0.9, 0.1, 0.8, 0.2, 0.5]
+        correct = [True, False, True, False, True]
+        flags = [1.0, 1.0, 1.0, 0.0, 0.0]
+        self.assertEqual(selective.auroc_where(values, correct, flags, 1.0), (1.0, 3, 2))                             # inside the group the right answers score higher
+        self.assertEqual(selective.auroc_where(values, correct, flags, 0.0), (1.0, 2, 1))                             # the other group: its right answer (0.5) scores above its wrong one (0.2)
+        self.assertEqual(selective.auroc_where([0.9, 0.1, 0.8, 0.5, 0.2], correct, flags, 0.0)[0], 0.0)              # and the reverse order gives 0
+        self.assertEqual(selective.auroc_where([1.0, 0.0], [True, True], [1.0, 1.0], 1.0), (None, 2, 2))             # all right: no AUROC
+        self.assertEqual(selective.auroc_where(values, correct, [1.0] * 5, 0.0), (None, 0, 0))
+
     def make_tree(self, d, drop_final=False, stopped=False):
         n = 40
         questions = [{"id": f"q{i}", "dataset": "medqa", "question": f"Q{i}", "options": {"A": "x", "B": "y"}, "answer": "A" if i % 2 == 0 else "B"} for i in range(n)]
@@ -1587,12 +1671,38 @@ class SelectiveCheckTests(unittest.TestCase):
             self.make_tree(d, stopped=True)
             out = self.command(d, "--model", "llama", "--final", "proposed/hybrid_k32", "--other", "mistral")
             self.assertIn("proposed/llama_hybrid_k32: 40 questions, accuracy 80.0%", out)
-            self.assertIn("2 other runs of llama vote (1 of the same design)", out)           # hybrid k = 16 and RAG² k = 32; the stopped hybrid k = 8 and the other model are not voters
-            for label in ("closed-book agrees", "same-design vote", "all-runs vote", "other model agrees", "plurality vote of all runs", "arbitration with the other runs"):
+            self.assertIn("2 other runs of llama vote (1 of the same design", out)           # hybrid k = 16 and RAG² k = 32; the stopped hybrid k = 8 and the other model are not voters
+            for label in ("closed-book agrees", "same-design vote", "all-runs vote", "other model agrees", "plurality vote of all runs", "arbitration with all the other runs", "cheap vote: closed-book + 1 cheapest", "cheap plurality: final + closed-book + 1 cheapest"):
                 self.assertIn(label, out)
             self.assertIn("n/a", out)                                                         # no report.json in the small tree: the tokens are unknown
             without = self.command(d, "--model", "llama", "--final", "proposed/hybrid_k32")
             self.assertNotIn("other model agrees", without)
+
+    def test_the_evidence_option_judges_every_signal_on_the_questions_with_short_options_and_says_what_the_evidence_adds(self):
+        with tempfile.TemporaryDirectory() as d:
+            questions = self.make_tree(d)
+            contexts = {q["id"]: [f"p{i}a", f"p{i}b"] for i, q in enumerate(questions)}
+            pools = {q["id"]: [{"id": f"p{i}a", "score": 1.0 - i / 100}, {"id": f"p{i}b", "score": 0.1}] for i, q in enumerate(questions)}
+            passages = {}
+            for i, q in enumerate(questions):
+                right = q["options"][q["answer"]]
+                wrong = [t for letter, t in q["options"].items() if letter != q["answer"]][0]
+                passages[f"p{i}a"] = f"The answer is {right} here." if i % 3 else f"The answer is {wrong} here."
+                passages[f"p{i}b"] = "Nothing useful."
+            with mock.patch.object(selective, "load_run_with_contexts", return_value=(questions, "f", {}, {}, contexts)), \
+                    mock.patch.object(selective, "load_pool", return_value=(pools, True, 32)), mock.patch.object(selective, "load_passages", return_value=passages):
+                out = self.command(d, "--model", "llama", "--final", "proposed/hybrid_k32", "--evidence")
+            self.assertIn("=== the 40 of 40 questions with short options", out)
+            for label in ("chosen option named", "support margin", "named alone", "top re-ranker score", "mean re-ranker score", "closed-book AND named",
+                          "closed-book, then support margin", "closed-book, then top score", "do the evidence signals say more than closed-book agreement"):
+                self.assertIn(label, out)
+            self.assertIn("agrees:", out)
+            self.assertIn("differs:", out)
+            with mock.patch.object(selective, "load_run_with_contexts", return_value=(questions, "f", {}, {}, {})), \
+                    mock.patch.object(selective, "load_pool", return_value=({}, True, 32)), mock.patch.object(selective, "load_passages", return_value={}), \
+                    self.assertRaises(SystemExit) as caught:
+                self.command(d, "--model", "llama", "--final", "proposed/hybrid_k32", "--evidence")
+            self.assertIn("no evidence signal", str(caught.exception))
 
     def test_the_command_stops_on_a_missing_final_run_a_bad_name_and_a_model_without_other_runs(self):
         with tempfile.TemporaryDirectory() as d:

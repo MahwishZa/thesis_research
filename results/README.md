@@ -229,6 +229,32 @@ Voting and arbitration against the final run (the same 1,272 questions, McNemar'
 - **Gains from voting and arbitration appear for Llama, not for Mistral.** Llama at k = 32 gains +3.2 and +2.0 points; Mistral gains +0.2 (not significant). This matches the earlier finding that the weaker model gains more from the design.
 - **Exploratory:** four signals, two models and two final runs were looked at on the same validation questions; the half-and-half operating points are the only held-out part inside validation. A rule must be fixed and confirmed once on the test split.
 
+**Cheap voting (`selective-check`, 2026-12-19).** The all-runs vote reads about 41,000 tokens per question. A cheaper family was fixed in advance, without searching over subsets: the closed-book run (already made for RAG²) plus the m cheapest other runs of the same design by their mean tokens (hybrid at k = 1, 2, 4, 8, 16). One search serves every k, so these runs add model calls only, not searches. Hybrid at k = 32 is the final run:
+
+| m (cheapest runs added) | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| Tokens per question for the signal | 722 / 772 | 1,612 / 1,733 | 2,666 / 2,886 | 4,066 / 4,402 | 6,171 / 6,643 | 9,699 / 10,327 |
+| Llama: AUROC | 0.685 | 0.744 | 0.779 | 0.799 | 0.806 | 0.814 |
+| Llama: AUROC gain over closed-book alone [95%] | | +0.059 [+0.041, +0.080] | +0.094 [+0.072, +0.117] | +0.114 [+0.091, +0.140] | +0.122 [+0.096, +0.150] | +0.130 [+0.103, +0.157] |
+| Llama: answered, right at the 90% target | none reached | none reached | 52.5%, 90.7% | 49.2%, 92.5% | 55.9%, 89.9% | 53.1%, 90.8% |
+| Mistral: AUROC | 0.641 | 0.713 | 0.742 | 0.767 | 0.785 | 0.793 |
+| Mistral: answered, right at the 90% target | 86.5%, 90.4% | 80.7%, 92.5% | 89.0%, 90.6% | 85.8%, 91.8% | 90.1%, 90.5% | 89.1%, 90.9% |
+
+Tokens are Llama / Mistral. For comparison, the vote over all 18 other runs has AUROC 0.835 and 0.848 at about 41,000 and 43,000 tokens. Closed-book plus three cheap runs keeps most of that discrimination at a tenth of the cost. Every cheap signal has a clearly higher AUROC than closed-book agreement alone (the interval of the paired difference is above 0 in all 24 cases of the four final runs). Arbitration (where the closed-book and the final letters differ, take the closed-book letter if strictly more of the cheap runs give it) against the final run, McNemar's exact test, tokens per question including the final run and the closed-book run:
+
+| m | tokens (Llama hybrid) | Llama hybrid k = 32 | Llama RAG² k = 32 | Mistral hybrid k = 32 |
+|---|---|---|---|---|
+| 1 | 7,953 | +0.3 [-1.4, +2.0], p 0.79 | +2.0 [+0.3, +3.6], p 0.022 | -0.7 [-1.9, +0.4], p 0.28 |
+| 2 | 9,006 | +0.4 [-1.1, +1.9], p 0.68 | +3.1 [+1.7, +4.5], p < 0.0001 | -0.1 [-1.0, +0.9], p 1.00 |
+| 3 | 10,406 | +1.1 [-0.6, +2.8], p 0.24 | +3.5 [+1.9, +5.1], p < 0.0001 | +0.2 [-0.9, +1.4], p 0.78 |
+| 4 | 12,511 | +2.2 [+0.6, +3.8], p 0.0078 | +3.5 [+2.1, +5.0], p < 0.0001 | +0.2 [-0.8, +1.3], p 0.76 |
+| 5 | 16,040 | +2.3 [+0.7, +3.9], p 0.0076 | +3.5 [+1.9, +5.0], p < 0.0001 | +0.1 [-1.0, +1.2], p 1.00 |
+
+- **For Llama, a few cheap extra calls recover the gain of hybrid for RAG²:** arbitration with closed-book and the two cheapest runs lifts RAG² from 70.4% to 73.5% (+3.1 points, p < 0.0001) for about 1.9 thousand tokens more than the final run and its closed-book run, the same accuracy as hybrid at k = 32 (73.7%). On hybrid itself the gain needs four cheap runs (+2.2, p 0.0078).
+- **For Mistral nothing is gained:** the differences lie between -1.0 and +0.2 points, all p of 0.13 or more. Its accuracy is already 86%, and the closed-book and RAG answers rarely disagree in a way the votes can settle.
+- **Exploratory:** about 10 rules per final run were looked at on the validation questions, so only the clear ones count (Holm over ten would still leave p of 0.0078 below 0.05). The gains must be confirmed once on the test split with one rule fixed beforehand. Tokens count model calls only; the search is shared by all k.
+- **The evidence signals** (does the prompt name the chosen option, the re-ranker's scores; `--evidence`) are built but need the corpus files, so they are run on the laptop; their results are not on this page yet.
+
 #### What clustering did in the free checks (laptop runs, 2026-12-18)
 
 - **Option clusters as a verifier (`cluster-check`).** Checked on the removed cardio subset only (Llama, RAG² and hybrid at k = 16): the clusters follow the evidence but keeping the more-voted answer where the closed-book and the run's answers differ lowered accuracy in all eight rows (-3.0 to -6.5 points), so as a verifier this is not viable. It was not rerun on MedQA.
