@@ -30,6 +30,7 @@ Results (free)
   selection-check which passages of the saved pool make the prompt: the run's own against option-balanced selections; how often they name the right option (free)
   library-scale  would more PubMed and PMC help? the same search with a random share of their rows, with the wrong options as control (free)
   cluster-route-check  does searching only the query's nearest topic clusters change the evidence found? against the global search, wrong options as control (free)
+  selective-check  can the answers of a run be trusted selectively? agreement signals between the saved runs, risk-coverage, AURC, plurality vote, arbitration (free)
   cluster-quality  silhouette, Davies-Bouldin, Calinski-Harabasz, purity and NMI of the topic clusters, and their central passages (free)
   show-answer    a question with each run's answer, the end of its explanation and the passages it was given (free; for the examples of the write-up)
   cluster-corpus topic clusters of the corpus (spherical K-means on the MedCPT article vectors; free; data/processed/clusters/)
@@ -61,6 +62,7 @@ COMMANDS = {"prepare-medqa": ("src.data.preprocessing", "prepare_medqa_main"),
             "library-scale": ("src.evaluation.scaling", "library_scale_main"),
             "cluster-route-check": ("src.evaluation.routing", "cluster_route_check_main"),
             "cluster-quality": ("src.evaluation.cluster_quality", "cluster_quality_main"),
+            "selective-check": ("src.evaluation.selective", "selective_check_main"),
             "show-answer": ("src.evaluation.show", "show_answer_main"),
             "cluster-corpus": ("src.retrieval.topics", "cluster_corpus_main"),
             "cluster-expansion": ("src.evaluation.expansion", "expansion_check_main"),

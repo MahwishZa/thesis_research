@@ -194,6 +194,41 @@ Which source names the right option (laptop runs of `evidence-funnel`, 2026-12-1
 - **Little is left for a better selection.** At hybrid k = 32 the prompt names the right option for 62.1% and 63.1% of the checked questions, the whole pool for 68.7% and 71.4%. If every wrong answer whose evidence is in the pool became right, accuracy on these questions would rise by at most +3.4 points (Llama, 27 of 788) and +1.9 (Mistral, 15 of 788); a real selection would gain less. Wrong answers never found are 85 of 788 (10.8%) for Llama and 36 of 788 (4.6%) for Mistral.
 - **Reading: the largest remaining limit is that the library often holds no passage naming the right option** (the library is 1.9% of the base paper's, ◻ a likely reason, not tested); ranking and the cut by k are the smaller part, the model reading evidence it was given the smallest on Mistral.
 
+#### Selective answering: can the answers of a run be trusted selectively? (`selective-check`, 2026-12-19, MedQA validation, 1,272 questions)
+
+A selective system answers only when a confidence signal is high. The signals here are made from the other saved runs of the same questions (no model call, nothing trained, the test split untouched): whether the closed-book answer is the same letter, the share of the other k of the same design that give the same letter ("same-design vote"), the share of all 18 other runs of the model that do ("all-runs vote"), and whether the other model's run gives the same letter. The signals and the target of 90% were fixed before the first run. The final run gated here is hybrid at k = 32 (accuracy 73.7% for Llama, 86.6% for Mistral); the same analysis for RAG² at k = 32 (70.4%, 86.2%) gives the same picture.
+
+| Signal | Llama: AUROC [95%] | Llama: AURC | Mistral: AUROC [95%] | Mistral: AURC | Tokens per question to make the signal |
+|---|---|---|---|---|---|
+| closed-book agrees | 0.685 [0.651, 0.711] | 0.177 | 0.641 [0.608, 0.681] | 0.099 | 722 / 772 (the closed-book run is already needed by RAG²) |
+| same-design vote (5 other k) | 0.804 [0.771, 0.828] | 0.118 | 0.780 [0.742, 0.819] | 0.062 | 8,977 / 9,555 |
+| all-runs vote (18 other runs + closed-book) | 0.835 [0.809, 0.858] | 0.098 | 0.848 [0.817, 0.880] | 0.041 | 40,811 / 43,146 |
+| other model agrees | 0.858 [0.836, 0.879] | 0.101 | 0.695 [0.659, 0.732] | 0.082 | 6,566 / 6,341 |
+| (no signal: error of the final run) | | 0.263 | | 0.134 | |
+| (oracle: every wrong answer last) | | 0.038 | | 0.010 | |
+
+Operating point: the smallest signal level whose selective accuracy on one half of the questions (even or odd) is at least 90% with at least 30 answers, tested on the other half, both ways pooled:
+
+| Signal | Llama: answered, right [95%] | Mistral: answered, right [95%] |
+|---|---|---|
+| closed-book agrees | no level reached 90% (all answered where the letters agree: 70% of the questions, 84.0% right) | 86.5% answered, 90.4% right [88.5, 92.0] |
+| same-design vote | 57.5% answered, 89.5% right [87.0, 91.5] | 90.7% answered, 90.5% right [88.6, 92.0] |
+| all-runs vote | 59.4% answered, 89.7% right [87.3, 91.7] | 92.1% answered, 90.4% right [88.5, 91.9] |
+| other model agrees | 72.9% answered, 92.8% right [90.9, 94.3] | 72.9% answered, 92.8% right [90.9, 94.3] |
+
+Voting and arbitration against the final run (the same 1,272 questions, McNemar's exact test; the two tests were made together, Holm p for Llama 0.0048 and 0.018):
+
+| Rule | Llama | Mistral |
+|---|---|---|
+| Plurality vote of all runs | 77.0%: +3.2 [+1.2, +5.3] points, gained 108, lost 67, p 0.0024 | 86.8%: +0.2 [-1.1, +1.5], gained 36, lost 33, p 0.81 |
+| Arbitration: where the closed-book and the final letters differ, take the closed-book letter if strictly more of the other runs give it | 75.8%: +2.0 [+0.4, +3.7], gained 69, lost 43, p 0.018 (148 answers switched) | 86.7%: +0.2 [-0.9, +1.2], gained 22, lost 20, p 0.88 (47 switched) |
+
+- **Agreement between runs carries real information about correctness.** AUROC 0.78 to 0.86 for the vote signals (0.5 is chance); the area under the risk-coverage curve falls from 0.263 to 0.098 (Llama) and from 0.134 to 0.041 (Mistral) with the all-runs vote, against an oracle of 0.038 and 0.010. Answering only where the signal is high gives about 90% accuracy while answering 57% (Llama, same-design vote) to 92% (Mistral) of the questions, and 92.8% for the 73% of questions where the two models agree.
+- **It is cross-run consistency, not evidence.** None of these signals looks at the passages. A signal from the evidence itself (does the prompt name the chosen option, the re-ranker's scores) has not been tested; it needs the corpus files on the laptop.
+- **The signals cost tokens.** The closed-book signal is free (that run is already made for RAG²) but is the weakest (AUROC 0.64 to 0.69). A vote over all 19 other runs reads about 41,000 tokens per question, six times one hybrid run (about 6,300), so the vote and the arbitration describe what agreement carries; they are not a cheap system.
+- **Gains from voting and arbitration appear for Llama, not for Mistral.** Llama at k = 32 gains +3.2 and +2.0 points; Mistral gains +0.2 (not significant). This matches the earlier finding that the weaker model gains more from the design.
+- **Exploratory:** four signals, two models and two final runs were looked at on the same validation questions; the half-and-half operating points are the only held-out part inside validation. A rule must be fixed and confirmed once on the test split.
+
 #### What clustering did in the free checks (laptop runs, 2026-12-18)
 
 - **Option clusters as a verifier (`cluster-check`).** Checked on the removed cardio subset only (Llama, RAG² and hybrid at k = 16): the clusters follow the evidence but keeping the more-voted answer where the closed-book and the run's answers differ lowered accuracy in all eight rows (-3.0 to -6.5 points), so as a verifier this is not viable. It was not rerun on MedQA.

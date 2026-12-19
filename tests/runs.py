@@ -17,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from src import main, runner, utils
-from src.evaluation import cluster_quality, clusters, evaluate, expansion, funnel, metrics, routing, scaling, selection, show
+from src.evaluation import cluster_quality, clusters, evaluate, expansion, funnel, metrics, routing, scaling, selection, selective, show
 from src.models import model
 from src.models import model as models
 from src.pipelines import no_retrieval, standard
@@ -1482,6 +1482,129 @@ class ClusterQualityTests(Rag2Library):
             self.assertIn(label, out)
         with self.assertRaises(SystemExit):
             cluster_quality.cluster_quality_main(["--clusters", "1", "--data", self.d])
+
+
+class SelectiveCheckTests(unittest.TestCase):
+    """src/evaluation/selective.py: the signals and the measures by hand on a few questions, and the command on a small tree of saved runs."""
+
+    def test_the_share_of_runs_agreeing_counts_a_missing_or_unreadable_letter_as_disagreement(self):
+        final = {"q1": "A", "q2": "B", "q3": None}
+        others = [{"q1": "A", "q2": "C", "q3": None}, {"q1": "A", "q2": "B", "q3": "A"}]
+        self.assertEqual(selective.share_agreeing(final, others), {"q1": 1.0, "q2": 0.5, "q3": 0.0})
+        self.assertEqual(selective.share_agreeing({"q1": "A"}, [{}]), {"q1": 0.0})
+
+    def test_the_design_is_the_run_name_without_the_model_and_the_k(self):
+        self.assertEqual([selective.design_of(n) for n in ("llama_hybrid_k32", "mistral_rag2_adaptive_k10", "llama_standard_k1", "llama")],
+                         ["hybrid", "rag2_adaptive", "standard", "llama"])
+
+    def test_risk_coverage_lists_every_value_of_the_signal_with_the_share_answered_and_its_accuracy(self):
+        rows = selective.risk_coverage([1, 1, 0.5, 0.5, 0], [True, True, True, False, False])
+        self.assertEqual(rows, [(1, 0.4, 1.0), (0.5, 0.8, 0.75), (0, 1.0, 0.6)])
+
+    def test_the_area_under_the_risk_coverage_curve_is_the_oracle_for_a_perfect_signal_and_the_error_for_a_blind_one(self):
+        correct = [True, True, True, False, False, True, False, True]
+        perfect = [1.0 if c else 0.0 for c in correct]
+        self.assertAlmostEqual(selective.aurc(perfect, correct), selective.oracle_aurc(correct), places=9)
+        self.assertAlmostEqual(selective.oracle_aurc([True, True, False]), 1 / 9, places=9)           # the one error is last: 1/3 at the last rank, divided by 3
+        blind = selective.aurc([0.5] * len(correct), correct, draws=2000)
+        self.assertAlmostEqual(blind, 3 / 8, delta=0.05)                                                  # random order: about the error rate
+        worst = [0.0 if c else 1.0 for c in correct]                                                      # a signal that ranks the wrong answers first
+        self.assertGreater(selective.aurc(worst, correct), blind)
+
+    def test_the_threshold_is_the_smallest_value_that_reaches_the_target_with_enough_answers(self):
+        signal, correct = [3, 3, 3, 2, 2, 1], [True, True, True, True, False, False]
+        self.assertEqual(selective.choose_threshold(signal, correct, 1.0, minimum=3), 3)
+        self.assertEqual(selective.choose_threshold(signal, correct, 0.8, minimum=5), 2)
+        self.assertIsNone(selective.choose_threshold(signal, correct, 1.0, minimum=4))
+        self.assertIsNone(selective.choose_threshold(signal, [False] * 6, 0.5, minimum=1))
+
+    def test_the_two_fold_point_is_chosen_on_one_half_and_tested_on_the_other(self):
+        # even questions (0, 2, 4, 6) have the signal 3, 3, 1, 1 and are right, right, wrong, wrong; odd questions (1, 3, 5, 7) have 3, 3, 1, 1 and are right, wrong, right, right
+        signal = [3, 3, 3, 3, 1, 1, 1, 1]
+        correct = [True, True, True, False, False, True, False, True]
+        answered, right, total, thresholds = selective.two_fold(signal, correct, 1.0, minimum=2)
+        self.assertEqual(thresholds, [3, None])                    # chosen on the even half: signal 3 is all right; on the odd half no signal level is all right
+        self.assertEqual((answered, right, total), (2, 1, 8))      # the even point tested on the odd questions: two answered (signal 3), one of them right
+        answered, right, total, thresholds = selective.two_fold(signal, correct, 0.5, minimum=2)
+        self.assertEqual(thresholds, [1, 1])                       # at 50% every level reaches it: the smallest level, the whole half
+        self.assertEqual((answered, right), (8, 5))
+
+    def test_the_plurality_vote_takes_the_most_given_letter_and_keeps_the_fallback_on_a_tie(self):
+        runs = [{"q1": "A", "q2": "B", "q3": None}, {"q1": "A", "q2": "C", "q3": None}, {"q1": "B", "q2": "C", "q3": None}]
+        self.assertEqual(selective.plurality(runs, {"q1": "D", "q2": "D", "q3": "D"}), {"q1": "A", "q2": "C", "q3": "D"})       # nobody gave a letter for q3
+        self.assertEqual(selective.plurality([{"q1": "A"}, {"q1": "B"}], {"q1": "C"}), {"q1": "C"})                               # a tie for first place
+
+    def test_the_arbitration_switches_to_the_closed_book_letter_only_when_strictly_more_runs_give_it(self):
+        final = {"q1": "A", "q2": "A", "q3": "A", "q4": "A"}
+        closed = {"q1": "B", "q2": "B", "q3": "A", "q4": "B"}
+        others = [{"q1": "B", "q2": "A", "q3": "A", "q4": "B"}, {"q1": "B", "q2": "A", "q3": "A", "q4": "A"}, {"q1": "A", "q2": "B", "q3": "A", "q4": None}]
+        out, switched = selective.arbitrate(final, closed, others)
+        self.assertEqual((out, switched), ({"q1": "B", "q2": "A", "q3": "A", "q4": "A"}, 1))        # q1: 2 against 1 switch; q2: 1 against 2 and q4: 1 against 1 keep the final letter
+
+    def test_the_auroc_is_one_for_a_perfect_signal_and_half_for_a_blind_one_with_an_interval(self):
+        correct = [True, False] * 20
+        point, low, high = selective.auroc_interval([1.0 if c else 0.0 for c in correct], correct)
+        self.assertEqual((point, low, high), (1.0, 1.0, 1.0))
+        point, low, high = selective.auroc_interval([(i * 7) % 5 for i in range(40)], correct)         # a signal that has nothing to do with the answers
+        self.assertAlmostEqual(point, 0.5, delta=0.1)
+        self.assertLess(low, point)
+        self.assertGreater(high, point)
+        self.assertEqual(selective.auroc_interval([0.5] * 40, correct)[0], 0.5)                        # all signals equal: ties count half
+        self.assertEqual(selective.auroc_interval([1.0, 0.0], [True, True])[0], None)               # only right answers: no AUROC
+
+    def make_tree(self, d, drop_final=False, stopped=False):
+        n = 40
+        questions = [{"id": f"q{i}", "dataset": "medqa", "question": f"Q{i}", "options": {"A": "x", "B": "y"}, "answer": "A" if i % 2 == 0 else "B"} for i in range(n)]
+        qpath = write_questions(os.path.join(d, "data"), "medqa", questions, "validation")
+        sha = text_sha256(qpath)
+
+        def run(system, name, wrong_every, status="complete"):
+            folder = os.path.join(d, "results", system, "medqa", "validation", name)
+            os.makedirs(folder)
+            write_json(os.path.join(folder, "run.json"), {"settings": {"system": system, "dataset": "medqa", "split": "validation", "questions_sha256": sha, "model": "m"},
+                                                          "status": status, "answered": n, "of": n})
+            write_jsonl(os.path.join(folder, "predictions.jsonl"), [{"id": q["id"], "pred": "B" if q["answer"] == "A" else "A", "raw_output": "so\nAnswer: " + ("B" if q["answer"] == "A" else "A")}
+                                                                      if i % wrong_every == 0 else {"id": q["id"], "pred": q["answer"], "raw_output": "so\nAnswer: " + q["answer"]}
+                                                                      for i, q in enumerate(questions)])
+        run("no_retrieval", "llama", 4)
+        if not drop_final:
+            run("proposed", "llama_hybrid_k32", 5)
+        run("proposed", "llama_hybrid_k16", 5)
+        run("proposed", "llama_hybrid_k8", 3, "stopped" if stopped else "complete")
+        run("baseline", "llama_rag2_k32", 6)
+        run("proposed", "mistral_hybrid_k32", 7)
+        run("proposed", "llamax_hybrid_k32", 2)                                               # another model whose name starts with the same letters: never a voter
+        return questions
+
+    def command(self, d, *args):
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            selective.selective_check_main([*args, "--data", os.path.join(d, "data"), "--results", os.path.join(d, "results"), "--draws", "20"])
+        return text.getvalue()
+
+    def test_the_command_reads_the_runs_of_the_model_gives_every_signal_and_leaves_an_unfinished_run_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.make_tree(d, stopped=True)
+            out = self.command(d, "--model", "llama", "--final", "proposed/hybrid_k32", "--other", "mistral")
+            self.assertIn("proposed/llama_hybrid_k32: 40 questions, accuracy 80.0%", out)
+            self.assertIn("2 other runs of llama vote (1 of the same design)", out)           # hybrid k = 16 and RAG² k = 32; the stopped hybrid k = 8 and the other model are not voters
+            for label in ("closed-book agrees", "same-design vote", "all-runs vote", "other model agrees", "plurality vote of all runs", "arbitration with the other runs"):
+                self.assertIn(label, out)
+            self.assertIn("n/a", out)                                                         # no report.json in the small tree: the tokens are unknown
+            without = self.command(d, "--model", "llama", "--final", "proposed/hybrid_k32")
+            self.assertNotIn("other model agrees", without)
+
+    def test_the_command_stops_on_a_missing_final_run_a_bad_name_and_a_model_without_other_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.make_tree(d, drop_final=True)
+            with self.assertRaises(SystemExit) as caught:
+                self.command(d, "--model", "llama", "--final", "proposed/hybrid_k32")
+            self.assertIn("is not there", str(caught.exception))
+            with self.assertRaises(SystemExit) as caught:
+                self.command(d, "--model", "llama", "--final", "hybrid_k32")
+            self.assertIn("<system>/<run>", str(caught.exception))
+            with self.assertRaises(SystemExit):
+                self.command(d, "--model", "gpt", "--final", "proposed/hybrid_k32")
 
 
 class SelectionCheckTests(RunFixtures, unittest.TestCase):
