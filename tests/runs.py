@@ -1704,6 +1704,18 @@ class SelectiveCheckTests(unittest.TestCase):
                 self.command(d, "--model", "llama", "--final", "proposed/hybrid_k32", "--evidence")
             self.assertIn("no evidence signal", str(caught.exception))
 
+    def test_the_final_run_is_never_one_of_its_own_voters_and_the_names_use_a_slash_on_every_system(self):
+        """On Windows os.path.join gives proposed\\llama_hybrid_k32, which is not the name proposed/llama_hybrid_k32 given with --final: the run then voted for itself."""
+        with tempfile.TemporaryDirectory() as d:
+            self.make_tree(d)
+            closed, voters = selective.discover(os.path.join(d, "results"), "medqa", "validation", "llama", "proposed/llama_hybrid_k32")
+            self.assertEqual(sorted(voters), ["baseline/llama_rag2_k32", "proposed/llama_hybrid_k16", "proposed/llama_hybrid_k8"])
+            self.assertTrue(closed.endswith("llama"))
+            self.assertTrue(all("\\" not in name for name in voters))
+            _, others = selective.discover(os.path.join(d, "results"), "medqa", "validation", "llama", "baseline/llama_rag2_k32")
+            self.assertIn("proposed/llama_hybrid_k32", others)
+            self.assertNotIn("baseline/llama_rag2_k32", others)
+
     def test_the_command_stops_on_a_missing_final_run_a_bad_name_and_a_model_without_other_runs(self):
         with tempfile.TemporaryDirectory() as d:
             self.make_tree(d, drop_final=True)

@@ -255,6 +255,28 @@ Tokens are Llama / Mistral. For comparison, the vote over all 18 other runs has 
 - **Exploratory:** about 10 rules per final run were looked at on the validation questions, so only the clear ones count (Holm over ten would still leave p of 0.0078 below 0.05). The gains must be confirmed once on the test split with one rule fixed beforehand. Tokens count model calls only; the search is shared by all k.
 - **The evidence signals** (does the prompt name the chosen option, the re-ranker's scores; `--evidence`) are built but need the corpus files, so they are run on the laptop; their results are not on this page yet.
 
+**Signals from the passages themselves (`selective-check --evidence`, laptop runs 2026-12-19; the 788 questions with short options; hybrid at k = 32).** Do the passages the answer was given tell whether the answer is right? AUROC (0.5 is chance); the third and fifth columns are the gain over "closed-book agrees" with the 95% interval of the paired difference:
+
+| Signal | Llama: AUROC | Llama: against closed-book | Mistral: AUROC | Mistral: against closed-book |
+|---|---|---|---|---|
+| closed-book agrees (the free reference) | 0.676 | | 0.668 | |
+| chosen option named in some passage | 0.588 | -0.088 [-0.134, -0.038] | 0.581 | -0.087 [-0.159, -0.010] |
+| support margin (passages naming the chosen option minus the most any other gets) | 0.595 | -0.081 [-0.137, -0.027] | 0.575 | -0.094 [-0.166, -0.018] |
+| chosen option named alone | 0.541 | -0.135 [-0.176, -0.092] | 0.535 | -0.134 [-0.196, -0.071] |
+| top re-ranker score | 0.524 | -0.152 [-0.212, -0.085] | 0.539 | -0.130 [-0.209, -0.030] |
+| mean re-ranker score | 0.552 | -0.124 [-0.185, -0.060] | 0.558 | -0.111 [-0.194, -0.012] |
+| closed-book agrees AND chosen option named | 0.650 | -0.026 [-0.057, +0.005] | 0.652 | -0.017 [-0.063, +0.036] |
+| closed-book first, then the support margin | 0.709 | +0.033 [+0.005, +0.058] | 0.697 | +0.028 [-0.012, +0.071] |
+| closed-book first, then the top re-ranker score | 0.697 | +0.021 [-0.004, +0.049] | 0.700 | +0.031 [-0.010, +0.075] |
+| for comparison: closed-book + 3 cheap runs | 0.802 | +0.126 [+0.094, +0.160] | 0.788 | +0.119 [+0.078, +0.167] |
+
+Inside the questions where the closed-book answer agrees (574 of 788 for Llama, 687 for Mistral), the evidence signals separate right from wrong answers only weakly (AUROC 0.52 to 0.61; the mean re-ranker score is the best, 0.609 and 0.598); inside those where it differs they are at chance (0.47 to 0.56).
+
+- **The passages alone are a poor guide to trust.** Whether the prompt names the chosen option, how much more it names it than another option, and the re-ranker's scores all rank right and wrong answers far worse than free closed-book agreement (the interval of every difference is below 0). Combining closed-book agreement first and the support margin second gains +0.033 for Llama (borderline) and nothing clear for Mistral.
+- **What does carry information is agreement between several runs.** Two or three cheap extra runs give an AUROC of 0.74 to 0.80; no signal from the passages comes near it. The string test only sees whether an option is named; a passage can support an option without naming it, and the model often answers right without leaning on its passages (earlier sections).
+- **Stopping rule applied (fixed before the run):** no signal from the evidence clearly beats closed-book agreement, so this direction is closed. The signals worth keeping are the agreement ones (closed-book plus a few cheap runs).
+- **A bug found in the laptop run:** on Windows the final run counted as one of its own voters (the run name was compared with a path joined by a backslash), which only touches the lines that use all runs of the design, the same-design vote, closed-book + 6 cheapest, the all-runs plurality and arbitration; their numbers on this page come from the corrected sandbox run (18 other runs, 5 of the same design). The evidence signals and the cheap votes with up to five runs are not affected. Fixed in the command and tested.
+
 #### What clustering did in the free checks (laptop runs, 2026-12-18)
 
 - **Option clusters as a verifier (`cluster-check`).** Checked on the removed cardio subset only (Llama, RAG² and hybrid at k = 16): the clusters follow the evidence but keeping the more-voted answer where the closed-book and the run's answers differ lowered accuracy in all eight rows (-3.0 to -6.5 points), so as a verifier this is not viable. It was not rerun on MedQA.
