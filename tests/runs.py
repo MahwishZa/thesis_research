@@ -1,10 +1,12 @@
 """Tests of src/runner.py, src/pipelines/, src/models/model.py, src/utils.py, src/main.py and src/evaluation/: the run loop and the system commands, the OpenRouter client, the shared helpers, accuracy, comparisons, Hit@k and duplicates. Unit tests and integration tests (the modules together, on temporary files and fakes) side by side; no network, no key, no credit."""
+import contextlib
 import http.client
 import io
 import json
 import logging
 import math
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -15,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from src import main, runner, utils
-from src.evaluation import clusters, evaluate, expansion, funnel, metrics, selection, show
+from src.evaluation import clusters, evaluate, expansion, funnel, metrics, scaling, selection, show
 from src.models import model
 from src.models import model as models
 from src.pipelines import no_retrieval, standard
@@ -1225,6 +1227,116 @@ class FunnelSearchTests(Library):
         with self.assertRaises(SystemExit) as caught:
             funnel.load_pool(self.d, "results", base)
         self.assertIn("without retrieval", str(caught.exception))
+
+
+@NEEDS_NUMPY
+class LibraryScaleTests(Library):
+    """src/evaluation/scaling.py (library-scale) on the fake library: the rows left out, the figures by hand, and the command against the saved RAG² search."""
+    validation = False
+    OPTIONS = [("Aspirin", "Insulin"), ("Diabetes", "Fever"), ("Insulin", "Aspirin"), ("Fever", "Diabetes"), ("Aspirin", "Glucose"), ("Pain", "Fever")]
+    ANSWERS = ["A", "A", "A", "A", "A", "A"]
+
+    def setUp(self):
+        super().setUp()
+        self.questions = [{"id": f"q{i}", "dataset": "medqa", "question": f"Q{i}", "options": dict(zip("AB", options, strict=True)), "answer": answer}
+                          for i, (options, answer) in enumerate(zip(self.OPTIONS, self.ANSWERS, strict=True))]
+        self.qpath = write_questions(self.d, "medqa", self.questions, "validation")
+        self.replies = os.path.join(self.d, "closed.jsonl")
+        write_replies(self.replies, [{"id": q["id"], "raw_output": f"{text}\nAnswer: A"} for q, text in zip(self.questions, SEARCH_QUERIES, strict=True)])
+        search(self.d, "--method", "medcpt.baseline", "--k", "2", "--rationales", self.replies)
+
+    def make_run(self, method="medcpt.baseline+filter"):
+        folder = os.path.join(self.d, "results", "baseline", "medqa", "validation", "llama_rag2_k2")
+        os.makedirs(folder)
+        write_json(os.path.join(folder, "run.json"), {"settings": {"system": "baseline", "dataset": "medqa", "split": "validation", "questions_sha256": text_sha256(self.qpath),
+                                                                   "model": MODEL, "retrieval": {"method": method, "k": 2}}, "status": "complete", "answered": 6, "of": 6})
+        write_jsonl(os.path.join(folder, "predictions.jsonl"), [{"id": q["id"], "pred": "A", "raw_output": "so\nAnswer: A", "context_ids": ["textbook-a-00000"]} for q in self.questions])
+        return folder
+
+    def scale(self, *args):
+        text = io.StringIO()
+        with mock.patch.dict(retriever.QUERY_ENCODERS, {"medcpt": FakeQueryEncoder}), contextlib.redirect_stdout(text):
+            scaling.library_scale_main([*args, "--data", self.d, "--results", os.path.join(self.d, "results")])
+        return text.getvalue()
+
+    def test_the_fractions_are_sorted_checked_and_always_end_with_the_whole_library(self):
+        self.assertEqual(scaling.parse_fractions("0.5,0.25"), [0.25, 0.5, 1.0])
+        self.assertEqual(scaling.parse_fractions("1"), [1.0])
+        for bad in ("0", "1.5", "-0.1", "half", ""):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                scaling.parse_fractions(bad)
+
+    def test_a_smaller_share_is_inside_a_larger_one_and_the_complete_sources_never_lose_a_row(self):
+        import numpy as np
+        ranges = {"textbooks": (0, 400), "cpg": (400, 800), "pubmed": (800, 1800), "pmc": (1800, 2400)}
+        u = scaling.draws(2400, 0)
+        masks = {f: scaling.keep_rows(u, ranges, f) for f in (0.25, 0.5, 1.0)}
+        self.assertTrue(masks[1.0].all())
+        self.assertFalse((masks[0.25] & ~masks[0.5]).any())                       # 25% is inside 50%
+        for f in (0.25, 0.5):
+            self.assertTrue(masks[f][:800].all())                                    # textbooks and CPG keep every row
+            share = masks[f][800:].mean()
+            self.assertAlmostEqual(share, f, delta=0.06)                             # about the share asked for
+        np.testing.assert_array_equal(masks[0.5], scaling.keep_rows(scaling.draws(2400, 0), ranges, 0.5))     # the seed fixes the rows
+        self.assertFalse(np.array_equal(masks[0.5], scaling.keep_rows(scaling.draws(2400, 1), ranges, 0.5)))
+
+    def test_a_search_with_rows_left_out_never_returns_them_and_pads_when_too_few_remain(self):
+        import numpy as np
+        folder, section = retriever.committed_index(self.d, "medcpt")
+        matrix = os.path.join(folder, "embeddings.npy")
+        vectors = retriever.encode_queries(["a", "ab"], FakeQueryEncoder(), 2)
+        rows, _ = retriever.dense_search(matrix, vectors, 3)
+        keep = np.ones(np.load(matrix, mmap_mode="r").shape[0], dtype=bool)
+        keep[rows[0][0]] = False                                                     # leave out the best row of the first query
+        left, scores = retriever.dense_search(matrix, vectors, 3, keep=keep)
+        self.assertNotIn(rows[0][0], left[0])
+        self.assertNotIn(rows[0][0], left[1])
+        np.testing.assert_array_equal(retriever.dense_search(matrix, vectors, 3, keep=np.ones_like(keep))[0], rows)       # nothing left out: the same search
+        none = retriever.dense_search(matrix, vectors, 3, keep=np.zeros_like(keep))
+        self.assertTrue(np.isneginf(none[1]).all())                                  # no row kept: only padding
+        ids = retriever.read_ids(os.path.join(folder, "ids.txt"))
+        found = scaling.search_sources(matrix, ids, section["row_ranges"], vectors, 3, ["pubmed", "pmc"], keep=np.zeros_like(keep))
+        self.assertEqual(found, {"pubmed": [[], []], "pmc": [[], []]})               # padding rows are dropped, not returned
+
+    def test_the_figures_count_the_right_option_the_wrong_ones_as_control_and_what_only_pubmed_or_pmc_name(self):
+        questions = [{"id": "q1", "options": {"A": "Aspirin", "B": "Insulin", "C": "Heparin"}, "answer": "A"},
+                     {"id": "q2", "options": {"A": "Aspirin", "B": "Insulin", "C": "Heparin"}, "answer": "B"},
+                     {"id": "q3", "options": {"A": "Aspirin", "B": "Insulin", "C": "Heparin"}, "answer": "C"}]
+        passages = {"t1": "Aspirin helps.", "t2": "Insulin and heparin are drugs.", "p1": "Heparin is given.", "p2": "Nothing here.", "m1": "Aspirin again."}
+        found = {"textbooks": [["t1"], ["t2"], ["t1"]], "pubmed": [["p2"], ["p2"], ["p1"]], "pmc": [["m1"], ["p2"], ["p2"]]}
+        figures = scaling.naming_figures(questions, found, passages)
+        # q1: right Aspirin named (t1, m1), wrong Insulin/Heparin not -> right 1, wrong 0; q2: right Insulin named (t2), wrong Aspirin no, Heparin yes -> 1, 0.5;
+        # q3: right Heparin named by p1 only (pubmed), wrong Aspirin yes (t1), Insulin no -> 1, 0.5
+        self.assertEqual((figures["right"], figures["wrong"]), (1.0, (0 + 0.5 + 0.5) / 3))
+        self.assertEqual(figures["margins"], [1.0, 0.5, 0.5])
+        self.assertEqual(figures["only_scaled"], 1)                                  # q3: only a PubMed candidate names Heparin
+        self.assertEqual(figures["candidate_share"], {"pubmed": 1 / 3, "pmc": 1 / 3})      # p1 names the right option of q3, m1 that of q1; the other four candidates do not
+        self.assertAlmostEqual(scaling.per_doubling([(0.25, 0.30), (0.5, 0.40), (1.0, 0.45)]), 0.05)      # 0.05 per doubling from the last two points
+        self.assertIsNone(scaling.per_doubling([(1.0, 0.45)]))
+
+    def test_the_command_reproduces_the_saved_pool_at_the_whole_library_and_refuses_what_is_not_a_rag2_run(self):
+        folder = self.make_run()
+        text = self.scale("--run", folder, "--per-source-k", "2", "--fractions", "0.5,1")
+        self.assertIn("the saved pool for 6 of 6 questions", text)
+        self.assertIn("the right option is named for", text)
+        header = [line for line in text.splitlines() if line.startswith("share of PubMed and PMC kept")][0]
+        self.assertEqual(header.split()[-2:], ["0.5", "1"])
+        self.assertIn("margin right minus wrong", text)
+        self.assertIn("per doubling", text)
+        with self.assertRaises(SystemExit) as caught:                                # the saved search kept 2 per source, not 32
+            self.scale("--run", folder)
+        self.assertIn("--per-source-k 2", str(caught.exception))
+        other = os.path.join(self.d, "other")
+        shutil.copytree(folder, other)
+        info = utils.read_json(os.path.join(other, "run.json"))
+        info["settings"]["retrieval"]["method"] = "hybrid.baseline+filter"
+        write_json(os.path.join(other, "run.json"), info)
+        with self.assertRaises(SystemExit) as caught:
+            self.scale("--run", other, "--per-source-k", "2")
+        self.assertIn("medcpt.baseline", str(caught.exception))
+        with self.assertRaises(SystemExit) as caught:                                # other replies than the ones the search was made from
+            self.scale("--run", folder, "--per-source-k", "2", "--rationales", self.qpath)
+        self.assertIn("closed-book run", str(caught.exception))
 
 
 class SelectionCheckTests(RunFixtures, unittest.TestCase):

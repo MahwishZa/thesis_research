@@ -28,6 +28,7 @@ Results (free)
   cluster-check  option-anchored clusters of the passages a run was given: purity, vote accuracy, and the conflict check against the closed-book answers (free)
   evidence-funnel where the right option's evidence is lost: in the prompt, the best k, the saved pool, another search, or never; then a search of the library for each option (free)
   selection-check which passages of the saved pool make the prompt: the run's own against option-balanced selections; how often they name the right option (free)
+  library-scale  would more PubMed and PMC help? the same search with a random share of their rows, with the wrong options as control (free)
   show-answer    a question with each run's answer, the end of its explanation and the passages it was given (free; for the examples of the write-up)
   cluster-corpus topic clusters of the corpus (spherical K-means on the MedCPT article vectors; free; data/processed/clusters/)
   cluster-expansion can topic clusters of the corpus bring in a passage naming the right option that the run's own passages lack? (free)
@@ -55,6 +56,7 @@ COMMANDS = {"prepare-medqa": ("src.data.preprocessing", "prepare_medqa_main"),
             "cluster-check": ("src.evaluation.clusters", "cluster_check_main"),
             "evidence-funnel": ("src.evaluation.funnel", "evidence_funnel_main"),
             "selection-check": ("src.evaluation.selection", "selection_check_main"),
+            "library-scale": ("src.evaluation.scaling", "library_scale_main"),
             "show-answer": ("src.evaluation.show", "show_answer_main"),
             "cluster-corpus": ("src.retrieval.topics", "cluster_corpus_main"),
             "cluster-expansion": ("src.evaluation.expansion", "expansion_check_main"),

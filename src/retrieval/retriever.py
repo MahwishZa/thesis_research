@@ -323,15 +323,17 @@ def read_ids(path):
         return f.read().splitlines()
 
 
-def dense_search(matrix_path, vectors, k, block=100_000, start=0, stop=None, max_queries=1000):
+def dense_search(matrix_path, vectors, k, block=100_000, start=0, stop=None, max_queries=1000, keep=None):
     """(rows, scores): arrays (queries, k) of the k chunks with the largest inner product for each query vector, best first
     (ties: the lower row), among the rows start to stop (default all; the rows returned are numbered in the whole matrix). The
     float16 matrix is read in blocks, so it is never in memory whole, and at most `max_queries` queries are scored together, so the
-    memory of a block (queries x block float32 numbers, about 0.4 GB for 1,000) does not grow with the number of questions."""
+    memory of a block (queries x block float32 numbers, about 0.4 GB for 1,000) does not grow with the number of questions.
+    `keep` (a boolean array with one entry per row of the whole matrix) leaves out the rows marked False, as if they were not in the library (the library-scale
+    check); a row left out is never returned, so fewer than k rows come back (with score -inf) when fewer than k rows are kept."""
     import numpy as np
     queries = vectors.shape[0]
     if queries > max_queries:
-        parts = [dense_search(matrix_path, vectors[i:i + max_queries], k, block, start, stop, max_queries) for i in range(0, queries, max_queries)]
+        parts = [dense_search(matrix_path, vectors[i:i + max_queries], k, block, start, stop, max_queries, keep) for i in range(0, queries, max_queries)]
         return np.concatenate([p[0] for p in parts]), np.concatenate([p[1] for p in parts])
     matrix = np.load(matrix_path, mmap_mode="r")
     best_scores, best_rows = np.full((queries, 0), -np.inf, np.float32), np.zeros((queries, 0), np.int64)
@@ -339,6 +341,8 @@ def dense_search(matrix_path, vectors, k, block=100_000, start=0, stop=None, max
     for first in range(start, stop, block):
         part = np.asarray(matrix[first:min(first + block, stop)], dtype=np.float32)
         scores = vectors @ part.T
+        if keep is not None:
+            scores[:, ~keep[first:first + part.shape[0]]] = -np.inf
         take = min(k, scores.shape[1])
         rows = np.argpartition(-scores, take - 1, axis=1)[:, :take]
         chosen = np.take_along_axis(scores, rows, 1)
