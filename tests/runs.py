@@ -17,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from src import main, runner, utils
-from src.evaluation import clusters, evaluate, expansion, funnel, metrics, scaling, selection, show
+from src.evaluation import cluster_quality, clusters, evaluate, expansion, funnel, metrics, routing, scaling, selection, show
 from src.models import model
 from src.models import model as models
 from src.pipelines import no_retrieval, standard
@@ -1230,8 +1230,9 @@ class FunnelSearchTests(Library):
 
 
 @NEEDS_NUMPY
-class LibraryScaleTests(Library):
-    """src/evaluation/scaling.py (library-scale) on the fake library: the rows left out, the figures by hand, and the command against the saved RAG² search."""
+class Rag2Library(Library):
+    """The fake library with six questions whose options the corpus names, the closed-book replies that are their queries, the saved RAG² search (k = 2 per source) and
+    a finished RAG² run on it: what library-scale and cluster-route-check start from. No test here."""
     validation = False
     OPTIONS = [("Aspirin", "Insulin"), ("Diabetes", "Fever"), ("Insulin", "Aspirin"), ("Fever", "Diabetes"), ("Aspirin", "Glucose"), ("Pain", "Fever")]
     ANSWERS = ["A", "A", "A", "A", "A", "A"]
@@ -1252,6 +1253,11 @@ class LibraryScaleTests(Library):
                                                                    "model": MODEL, "retrieval": {"method": method, "k": 2}}, "status": "complete", "answered": 6, "of": 6})
         write_jsonl(os.path.join(folder, "predictions.jsonl"), [{"id": q["id"], "pred": "A", "raw_output": "so\nAnswer: A", "context_ids": ["textbook-a-00000"]} for q in self.questions])
         return folder
+
+
+
+class LibraryScaleTests(Rag2Library):
+    """src/evaluation/scaling.py (library-scale) on the fake library: the rows left out, the figures by hand, and the command against the saved RAG² search."""
 
     def scale(self, *args):
         text = io.StringIO()
@@ -1337,6 +1343,145 @@ class LibraryScaleTests(Library):
         with self.assertRaises(SystemExit) as caught:                                # other replies than the ones the search was made from
             self.scale("--run", folder, "--per-source-k", "2", "--rationales", self.qpath)
         self.assertIn("closed-book run", str(caught.exception))
+
+
+class ClusterRouteTests(Rag2Library):
+    """src/evaluation/routing.py (cluster-route-check) on the fake library with two clusters: the per-query row masks, the routed search against the global one, the
+    global fallback and the command."""
+
+    def setUp(self):
+        super().setUp()
+        from src.retrieval import topics
+        topics.cluster_corpus_main(["--data", self.d, "--k", "2", "--sample", "7", "--iterations", "6"])
+        self.centroids, self.assignments, _ = topics.load_clusters(self.d, 2)
+        folder, self.section = retriever.committed_index(self.d, "medcpt")
+        self.matrix = os.path.join(folder, "embeddings.npy")
+        self.ids = retriever.read_ids(os.path.join(folder, "ids.txt"))
+        self.vectors = retriever.encode_queries(["a", "ab", "abc"], FakeQueryEncoder(), 2)
+
+    def test_a_per_query_keep_function_limits_each_query_to_its_own_rows_also_when_the_queries_are_scored_in_parts(self):
+        import numpy as np
+        allowed = np.zeros((3, 7), dtype=bool)
+        allowed[0, [0, 1, 2]], allowed[1, [4, 5, 6]], allowed[2, [3]] = True, True, True
+        for max_queries in (1000, 1):
+            rows, scores = retriever.dense_search(self.matrix, self.vectors, 3, max_queries=max_queries, keep=lambda first, last: allowed[:, first:last])
+            for q in range(3):
+                kept = [int(r) for r, s in zip(rows[q], scores[q], strict=True) if s > float("-inf")]
+                self.assertTrue(set(kept) <= set(np.nonzero(allowed[q])[0].tolist()), (max_queries, q, kept))
+            self.assertEqual(sum(s > float("-inf") for s in scores[2]), 1)           # one allowed row: one result, the rest padding
+
+    def test_the_nearest_clusters_are_chosen_per_query_and_n_all_allows_every_row(self):
+        import numpy as np
+        centres = np.array([[1, 0], [0, 1], [-1, 0]], np.float32)
+        order = routing.nearest_clusters(np.array([[2, 0.1], [0, 3], [-1, -1]], np.float32), centres, 2)
+        self.assertEqual(order.tolist(), [[0, 1], [1, 0], [2, 0]])                   # the third query is as far from clusters 0 and 1: the lower one comes second
+        assignments = np.array([0, 1, 2, 1, 0], np.int32)
+        keep = routing.allowed_rows(order, 1, assignments, 3)(1, 5)
+        self.assertEqual(keep.tolist(), [[False, False, False, True], [True, False, True, False], [False, True, False, False]])
+        everything = routing.allowed_rows(np.array([[0, 1, 2], [2, 1, 0]]), 3, assignments, 3)(0, 5)
+        self.assertTrue(everything.all())
+
+    def test_the_numbers_of_clusters_are_checked_and_all_clusters_always_come_last(self):
+        self.assertEqual(routing.parse_top_n("4,1,4", 64), [1, 4, 64])
+        self.assertEqual(routing.parse_top_n("1,64", 64), [1, 64])
+        for bad in ("0", "65", "x", ""):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                routing.parse_top_n(bad, 64)
+
+    def test_all_clusters_give_the_global_search_one_cluster_only_its_rows_and_the_fallback_fills_from_the_global_list(self):
+        import numpy as np
+        ranges = self.section["row_ranges"]
+        order = routing.nearest_clusters(self.vectors, self.centroids, 2)
+        global_ = routing.search_routed(self.matrix, self.ids, ranges, self.vectors, 2)
+        every = routing.search_routed(self.matrix, self.ids, ranges, self.vectors, 2, routing.allowed_rows(order, 2, self.assignments, 2))
+        self.assertEqual(every, global_)
+        one = routing.search_routed(self.matrix, self.ids, ranges, self.vectors, 2, routing.allowed_rows(order, 1, self.assignments, 2))
+        row_of = {chunk: n for n, chunk in enumerate(self.ids)}
+        for source, per_query in one.items():
+            for q, items in enumerate(per_query):
+                self.assertTrue(all(self.assignments[row_of[i]] == order[q][0] for i, _ in items), (source, q))
+                self.assertLessEqual(len(items), len(global_[source][q]))
+        self.assertTrue(any(len(one[s][q]) < len(global_[s][q]) for s in one for q in range(3)))       # some source runs short in one cluster
+        for source in one:
+            for q in range(3):
+                full, added = routing.fill_from_global(one[source][q], global_[source][q], 2)
+                self.assertEqual(len(full), len(global_[source][q]))
+                self.assertEqual(len({i for i, _ in full}), len(full))                                    # no chunk twice
+                self.assertEqual(added, len(full) - len(one[source][q]))
+        self.assertEqual(routing.fill_from_global([("a", 1.0)], [("a", 1.0), ("b", 0.9), ("c", 0.8)], 3), ([("a", 1.0), ("b", 0.9), ("c", 0.8)], 2))
+        self.assertEqual(routing.fill_from_global([("a", 1.0), ("b", 0.5)], [("c", 0.9)], 2), ([("a", 1.0), ("b", 0.5)], 0))     # already full: nothing added
+        np.testing.assert_array_equal(np.array([i for i, _ in routing.merged_by_score({"x": [[("a", 0.5)]], "y": [[("b", 0.9), ("c", 0.1)]]}, 0)] == ["b", "a", "c"]), True)
+
+    def test_the_command_checks_itself_against_the_saved_pool_and_the_global_search_and_reports_against_it(self):
+        folder = self.make_run()
+        text = io.StringIO()
+        with mock.patch.dict(retriever.QUERY_ENCODERS, {"medcpt": FakeQueryEncoder}), contextlib.redirect_stdout(text):
+            routing.cluster_route_check_main(["--run", folder, "--clusters", "2", "--top-n", "1", "--per-source-k", "2", "--data", self.d, "--results", os.path.join(self.d, "results")])
+        out = text.getvalue()
+        self.assertIn("the saved pool for 6 of 6 questions", out)
+        self.assertIn("all 2 clusters: the candidates are the global candidates for every question", out)
+        header = [line for line in out.splitlines() if line.startswith("clusters searched")][0]
+        self.assertEqual(header.split()[-2:], ["global", "1"])
+        for label in ("margin right minus wrong", "Hit@1", "MRR", "nDCG", "queries filled from the global search", "McNemar p", "routing (the nearest clusters"):
+            self.assertIn(label, out)
+        with self.assertRaises(SystemExit) as caught:
+            routing.cluster_route_check_main(["--run", folder, "--clusters", "3", "--top-n", "1", "--per-source-k", "2", "--data", self.d, "--results", os.path.join(self.d, "results")])
+        self.assertIn("cluster-corpus", str(caught.exception))                          # no clusters of that number were made
+
+
+class ClusterQualityTests(Rag2Library):
+    """src/evaluation/cluster_quality.py: the scores by hand on four points, and the command on the fake index."""
+
+    def test_the_scores_of_two_tight_far_apart_clusters_are_known_by_hand(self):
+        import numpy as np
+        points = np.array([[0, 0], [0, 1], [10, 0], [10, 1]], np.float32)
+        labels, centres = np.array([0, 0, 1, 1]), np.array([[0, 0.5], [10, 0.5]], np.float32)
+        silhouette, below = cluster_quality.silhouette_simplified(points, labels, centres)
+        self.assertAlmostEqual(silhouette, (10.0124922 - 0.5) / 10.0124922, places=5)         # a = 0.5, b = sqrt(100.25)
+        self.assertEqual(below, 0.0)
+        self.assertAlmostEqual(cluster_quality.davies_bouldin(points, labels, centres), 0.1, places=6)      # (0.5 + 0.5) / 10
+        self.assertAlmostEqual(cluster_quality.calinski_harabasz(points, labels), 200.0, places=3)         # between 100 / 1 over within 1 / 2
+        three = np.array([[0, 0], [0, 1], [10, 0], [10, 1], [30, 0], [30, 1]], np.float32)
+        three_centres = np.array([[0, 0.5], [10, 0.5], [30, 0.5]], np.float32)
+        # spreads 0.5; the worst ratio of the three clusters is 1/10, 1/10 and 1/20, and their mean is 0.25 / 3 (not the largest, 0.1)
+        self.assertAlmostEqual(cluster_quality.davies_bouldin(three, np.array([0, 0, 1, 1, 2, 2]), three_centres), 0.25 / 3, places=6)
+        wrong = cluster_quality.silhouette_simplified(points, np.array([0, 1, 1, 1]), centres)             # the second point put in the far cluster
+        self.assertGreater(wrong[1], 0.0)
+        self.assertLess(wrong[0], silhouette)
+        with self.assertRaises(SystemExit):
+            cluster_quality.davies_bouldin(points, np.array([0, 0, 0, 0]), centres)
+        with self.assertRaises(SystemExit):
+            cluster_quality.calinski_harabasz(points[:2], np.array([0, 1]))
+
+    def test_purity_and_nmi_are_one_for_the_same_grouping_and_zero_for_independent_ones(self):
+        self.assertEqual(cluster_quality.purity_and_nmi([0, 0, 1, 1], ["a", "a", "b", "b"]), (1.0, 1.0))
+        purity, nmi = cluster_quality.purity_and_nmi([0, 0, 1, 1], ["a", "b", "a", "b"])
+        self.assertEqual(purity, 0.5)
+        self.assertAlmostEqual(nmi, 0.0, places=9)
+        purity, nmi = cluster_quality.purity_and_nmi([0, 0, 0, 1], ["a", "a", "b", "b"])
+        self.assertEqual(purity, 0.75)
+        self.assertTrue(0 < nmi < 1)
+        self.assertEqual(cluster_quality.purity_and_nmi([0, 0, 0], ["a", "b", "c"])[1], 0.0)        # one cluster: nothing is explained
+        with self.assertRaises(SystemExit):
+            cluster_quality.purity_and_nmi([0, 1], ["a"])
+
+    def test_the_source_and_the_book_come_from_the_chunk_id(self):
+        self.assertEqual([cluster_quality.label_of(i, "source") for i in ("textbook-Anatomy_Gray-00012", "cpg-x-1", "pubmed-123-00001", "pmc-PMC1-00000")],
+                         ["textbook", "cpg", "pubmed", "pmc"])
+        self.assertEqual(cluster_quality.label_of("textbook-Anatomy_Gray-00012", "book"), "Anatomy_Gray")
+        self.assertIsNone(cluster_quality.label_of("pubmed-123-00001", "book"))
+
+    def test_the_command_prints_every_score_the_labels_and_the_central_chunks(self):
+        from src.retrieval import topics
+        topics.cluster_corpus_main(["--data", self.d, "--k", "2", "--sample", "7", "--iterations", "6"])
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            cluster_quality.cluster_quality_main(["--clusters", "2", "--sample", "7", "--data", self.d])
+        out = text.getvalue()
+        for label in ("simplified silhouette", "Davies-Bouldin", "Calinski-Harabasz", "purity, NMI vs source", "purity, NMI vs book", "cluster "):
+            self.assertIn(label, out)
+        with self.assertRaises(SystemExit):
+            cluster_quality.cluster_quality_main(["--clusters", "1", "--data", self.d])
 
 
 class SelectionCheckTests(RunFixtures, unittest.TestCase):
