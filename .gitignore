@@ -14,7 +14,6 @@ __pycache__/
 /data/raw/
 /data/processed/corpus/*.jsonl
 /data/processed/index/*/
-/data/processed/clusters/
 /data/processed/retrieval/
 /data/processed/filter/*/closed_book/
 /data/processed/filter/*/with_passage/
