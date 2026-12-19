@@ -176,6 +176,8 @@ For the questions with short options (788 of 1,272), the right option is named (
 | MedQA, Mistral, RAG² k = 16 | 788 | 433 (54.9%) | 491 (62.3%) | 558 (70.8%) | 355 | 58 (48 / 10) | 67 (54 / 13) | 230 (186 / 44) |
 | MedQA, Llama, hybrid k = 32 | 788 | 489 (62.1%) | 489 (62.1%) | 541 (68.7%) | 299 | 0 | 52 (25 / 27) | 247 (162 / 85) |
 | MedQA, Mistral, hybrid k = 32 | 788 | 497 (63.1%) | 497 (63.1%) | 563 (71.4%) | 291 | 0 | 66 (51 / 15) | 225 (189 / 36) |
+| MedQA, Llama, merge k = 32 | 788 | 496 (62.9%) | 497 (63.1%) | 607 (77.0%) | 292 | 1 (0 / 1) | 110 (73 / 37) | 181 (114 / 67) |
+| MedQA, Mistral, merge k = 32 | 788 | 506 (64.2%) | 506 (64.2%) | 642 (81.5%) | 282 | 0 | 136 (98 / 38) | 146 (121 / 25) |
 
 Which source names the right option (laptop runs of `evidence-funnel`, 2026-12-19, RAG² k = 16, 788 checkable questions; the saved pool holds 32 candidates per source for every question, 25,216 per source):
 
@@ -211,8 +213,12 @@ Which source names the right option (laptop runs of `evidence-funnel`, 2026-12-1
 | MedQA, Mistral, RAG² k = 16 | 54.9% | 55.3% | 55.3% | 56.6% | 55.6% | +1.6 [-0.4, +3.6], 0.68 |
 | MedQA, Llama, hybrid k = 32 | 62.1% | 62.1% | 62.4% | 63.5% | 62.4% | +1.4 [+0.5, +2.3], 0.017 |
 | MedQA, Mistral, hybrid k = 32 | 63.1% | 63.1% | 63.3% | 63.7% | 63.6% | +0.6 [-0.1, +1.4], 0.90 |
+| MedQA, Llama, merge k = 32 | 62.9% | 63.1% | 62.7% | 63.7% | 63.3% | +0.8 [-0.1, +1.6], 0.73 |
+| MedQA, Mistral, merge k = 32 | 64.2% | 64.2% | 65.6% | 65.5% | 65.2% | +1.4 [-0.6, +3.4], 0.64 |
 
   The whole saved pool names it for 66.1% and 70.8% (MedQA RAG²), 68.7% and 71.4% (MedQA hybrid). The best way, at least two passages per option and then by score, adds up to +3.3 points to the share naming the right option (MedQA, Llama, RAG² k = 16; Holm 0.0093) and +1.4 at the main candidate (Llama, hybrid k = 32; Holm 0.017); for Mistral it is at most +1.6 and not significant. The wrong options are named more often as well (MedQA, Llama, RAG² k = 16: from 28.0% to 31.5%), so the margin of the right over the wrong options does not rise (23.7% against 23.4%): the selection does not single out the right option, it spreads the passages. Since the ceiling of any selection from the pool is +3.4 points of accuracy (Llama) and +1.9 (Mistral) at hybrid k = 32, no paid run of this selection is planned.
+
+  **The merge's larger pool is mostly unspecific (laptop runs of `selection-check`, 2026-12-19).** The merge's saved pool holds about 660 to 700 passages per question (seven queries, 32 per source each) and names the right option for 77.0% (Llama) and 81.5% (Mistral) of the checkable questions, against 62.9% and 64.2% in the prompt. But it names the wrong options just as often (66.3% and 70.4% of the questions, for the mean of the three), so the margin of the right option over the wrong ones falls from +24.2% and +25.4% in the prompt to +10.7% and +11.0% in the whole pool: most of the extra "named" is the string test meeting a bigger pile of passages, not evidence that belongs to the question. Choosing 32 from the pool by option clusters changes the share naming the right option by at most +0.8 points (Llama, Holm 0.73) and +1.4 (Mistral, Holm 0.64), none significant, and every option-balanced rule raises the wrong options more (38.8% to 40.4% to 45.8%), so the margin falls. The earlier upper bound of +4.7 and +4.8 accuracy points from a better selection (the wrong answers whose evidence sat lower in the merge pool) is therefore not a realistic target (◻ it assumed every such answer would be fixed).
 
 ## 5. The proposed RAG: what each design changes
 
