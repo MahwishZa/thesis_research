@@ -1081,6 +1081,11 @@ class SemanticMetricsTests(unittest.TestCase):
         self.assertEqual(semantic.accuracy_line(rows, ["No retrieval", "RAG"], "No retrieval"),
                          "No retrieval: 0.0% [0.0, 79.3]\nRAG: 100.0% [20.7, 100.0], McNemar p 1.0000 against No retrieval (gained 1, lost 0)")
 
+    def test_a_cell_shows_tokens_as_whole_numbers_seconds_with_one_decimal_and_similarities_with_three(self):
+        self.assertEqual([semantic.number(x) for x in (5907.5, 5918.168, 100.0, 99.96, 10.865, 9.99, 0.6712, 0.0, -0.0123)], ["5,908", "5,918", "100", "100.0", "10.9", "9.990", "0.671", "0.000", "-0.012"])
+        stats = semantic.describe([5800, 6000, 6100], 100.0)
+        self.assertEqual(semantic.cell(stats), "6,000 / 5,967")
+
     def test_the_files_hold_every_question_of_every_system_with_empty_cells_and_unix_line_ends(self):
         questions, systems, passages, vectors = self.fixtures()
         rows = semantic.question_rows(questions, systems, "No retrieval", passages, vectors)

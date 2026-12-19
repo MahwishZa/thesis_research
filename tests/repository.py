@@ -83,7 +83,7 @@ class WorkspaceTests(unittest.TestCase):
         systems = ("standard", "no_retrieval", "proposed", "baseline", "retrieval/subqueries")      # the four systems of src/pipelines/, and the sub-queries of src/retrieval/
         self.assertIn("results/README.md", files)
         allowed = re.compile(r"results/(README\.md|(%s)/medqa/(validation|test)/[^/]+/(predictions\.jsonl|run\.json|report\.json)|"
-                             r"experiments\.jsonl|protocol\.json|final_protocol\.json|comparisons/[^/]+\.json)$" % "|".join(systems))
+                             r"experiments\.jsonl|protocol\.json|final_protocol\.json|comparisons/[^/]+\.json|metrics/[^/]+\.(csv|md))$" % "|".join(systems))
         self.assertEqual([p for p in files if not allowed.match(p)], [])
 
     def test_every_text_file_the_code_writes_uses_unix_line_endings(self):

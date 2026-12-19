@@ -166,6 +166,80 @@ Mean over the 1,272 questions of the Jaccard overlap of the two passage sets (sh
 - **The designs change many of the passages:** hybrid keeps 51% to 60% of RAG²'s set (overlap) and the merge 24% to 36%.
 - **The accuracy moves little for Mistral and more for Llama** (section 2): the passages mostly confirm what the model already believes, so changing a third to a half of them changes few answers.
 
+#### Evaluation metrics: semantic similarity, context relevance, grounding, consistency (`metrics-report`, laptop runs 2026-12-19)
+
+MedQA validation, 1,272 questions, k = 32 (the standard RAG at k = 1). Each cell is median / mean over the questions (accuracy and the 0/1 measures show the share with its 95% interval). Cosine uses BGE-small embeddings (the supervisor's paper used OpenAI's text-embedding-3-small, a paid service); Jaccard is on the sets of content words. The files `results/metrics/medqa_validation_<model>_tables.md`, `_statistics.csv` (mean, median, mode, standard deviation, quartiles, minimum, maximum and the 95% interval of the mean of every measure) and `_per_question.csv` (every number of every question) hold the full output, with the Wilcoxon tests.
+
+**Table A. Answer quality**
+
+| Measure | Model | No retrieval | Standard RAG (k = 1) | RAG² | Hybrid | Merge |
+|---|---|---|---|---|---|---|
+| Accuracy | Llama | 67.0% [64.4, 69.5] | 65.3% [62.7, 67.8] | 70.4% [67.9, 73.0] | 73.7% [71.5, 76.3] | 72.5% [70.0, 74.9] |
+| | Mistral | 81.4% [79.2, 83.6] | 80.5% [78.4, 82.7] | 86.2% [84.2, 88.1] | 86.6% [84.6, 88.4] | 87.1% [85.1, 89.0] |
+| Chosen option vs right option, cosine (the supervisor's measure) | Llama | 1.000 / 0.883 | 1.000 / 0.878 | 1.000 / 0.897 | 1.000 / 0.906 | 1.000 / 0.902 |
+| | Mistral | 1.000 / 0.938 | 1.000 / 0.933 | 1.000 / 0.954 | 1.000 / 0.954 | 1.000 / 0.957 |
+| Chosen option vs right option, Jaccard | Llama | 1.000 / 0.705 | 1.000 / 0.692 | 1.000 / 0.738 | 1.000 / 0.767 | 1.000 / 0.757 |
+| | Mistral | 1.000 / 0.833 | 1.000 / 0.823 | 1.000 / 0.874 | 1.000 / 0.876 | 1.000 / 0.883 |
+| Chosen option vs right option, Jaro-Winkler | Llama | 1.000 / 0.857 | 1.000 / 0.852 | 1.000 / 0.875 | 1.000 / 0.886 | 1.000 / 0.881 |
+| | Mistral | 1.000 / 0.922 | 1.000 / 0.918 | 1.000 / 0.941 | 1.000 / 0.942 | 1.000 / 0.946 |
+| Explanation vs right option, cosine | Llama | 0.671 / 0.669 | 0.671 / 0.668 | 0.685 / 0.680 | 0.684 / 0.680 | 0.686 / 0.681 |
+| | Mistral | 0.672 / 0.670 | 0.677 / 0.673 | 0.677 / 0.673 | 0.677 / 0.674 | 0.680 / 0.675 |
+| Explanation vs right option, Jaccard | Llama | 0.020 / 0.025 | 0.021 / 0.027 | 0.027 / 0.035 | 0.028 / 0.035 | 0.027 / 0.035 |
+| | Mistral | 0.019 / 0.024 | 0.020 / 0.024 | 0.019 / 0.023 | 0.019 / 0.023 | 0.019 / 0.023 |
+| Explanation closest to the right option (cosine) | Llama | 40.2% [37.6, 42.9] | 39.2% [36.5, 41.7] | 47.8% [45.0, 50.5] | 48.5% [45.7, 51.1] | 47.3% [44.6, 49.9] |
+| | Mistral | 43.1% [40.2, 45.8] | 43.0% [40.1, 45.7] | 45.4% [42.5, 48.0] | 45.2% [42.3, 47.8] | 46.9% [44.1, 49.6] |
+
+**Table B. Context quality (the passages the answer was given)**
+
+| Measure | Model | Standard RAG (k = 1) | RAG² | Hybrid | Merge |
+|---|---|---|---|---|---|
+| Context relevance: question vs passage, cosine, mean of the passages | Llama | 0.726 / 0.721 | 0.710 / 0.707 | 0.723 / 0.721 | 0.715 / 0.713 |
+| | Mistral | 0.726 / 0.721 | 0.712 / 0.711 | 0.723 / 0.721 | 0.712 / 0.710 |
+| Context relevance, cosine, best passage | Llama | 0.726 / 0.721 | 0.781 / 0.780 | 0.791 / 0.790 | 0.787 / 0.786 |
+| | Mistral | 0.726 / 0.721 | 0.781 / 0.780 | 0.790 / 0.789 | 0.784 / 0.783 |
+| Context relevance, Jaccard, mean | Llama | 0.061 / 0.064 | 0.042 / 0.043 | 0.044 / 0.045 | 0.043 / 0.044 |
+| | Mistral | 0.061 / 0.064 | 0.042 / 0.044 | 0.044 / 0.046 | 0.043 / 0.044 |
+| Context relevance, Jaccard, best | Llama | 0.061 / 0.064 | 0.088 / 0.090 | 0.090 / 0.093 | 0.090 / 0.093 |
+| | Mistral | 0.061 / 0.064 | 0.088 / 0.091 | 0.091 / 0.094 | 0.090 / 0.092 |
+| Grounding: explanation vs passage, cosine, mean | Llama | 0.744 / 0.741 | 0.763 / 0.760 | 0.778 / 0.775 | 0.770 / 0.768 |
+| | Mistral | 0.746 / 0.743 | 0.776 / 0.775 | 0.788 / 0.787 | 0.775 / 0.775 |
+| Grounding, cosine, best passage | Llama | 0.744 / 0.741 | 0.840 / 0.839 | 0.847 / 0.847 | 0.846 / 0.845 |
+| | Mistral | 0.746 / 0.743 | 0.848 / 0.848 | 0.853 / 0.852 | 0.849 / 0.849 |
+| Grounding, Jaccard, mean | Llama | 0.065 / 0.074 | 0.073 / 0.074 | 0.076 / 0.077 | 0.075 / 0.077 |
+| | Mistral | 0.068 / 0.076 | 0.086 / 0.086 | 0.087 / 0.088 | 0.084 / 0.086 |
+| Grounding, Jaccard, best | Llama | 0.065 / 0.074 | 0.132 / 0.139 | 0.136 / 0.145 | 0.138 / 0.147 |
+| | Mistral | 0.068 / 0.076 | 0.147 / 0.152 | 0.148 / 0.153 | 0.147 / 0.151 |
+
+**Table C. Consistency with the no-retrieval answer, fixed and broken answers, cost**
+
+| Measure | Model | Standard RAG (k = 1) | RAG² | Hybrid | Merge |
+|---|---|---|---|---|---|
+| Explanation vs no-retrieval explanation, cosine | Llama | 0.940 / 0.934 | 0.926 / 0.920 | 0.927 / 0.921 | 0.927 / 0.920 |
+| | Mistral | 0.963 / 0.960 | 0.957 / 0.954 | 0.957 / 0.955 | 0.957 / 0.955 |
+| Explanation vs no-retrieval explanation, Jaccard | Llama | 0.434 / 0.436 | 0.372 / 0.371 | 0.370 / 0.368 | 0.367 / 0.366 |
+| | Mistral | 0.528 / 0.530 | 0.466 / 0.467 | 0.465 / 0.467 | 0.467 / 0.469 |
+| Same answer letter as no retrieval | Llama | 66.5% [63.9, 69.0] | 69.6% [67.1, 71.9] | 69.7% [67.2, 72.2] | 68.1% [65.5, 70.5] |
+| | Mistral | 85.5% [83.5, 87.5] | 85.5% [83.5, 87.5] | 86.5% [84.5, 88.4] | 86.2% [84.2, 88.1] |
+| Answers fixed by retrieval | Llama | 11.9% [10.1, 13.8] | 13.4% [11.6, 15.3] | 15.2% [13.3, 17.1] | 15.0% [13.1, 16.9] |
+| | Mistral | 5.7% [4.5, 7.0] | 8.5% [7.1, 10.1] | 8.4% [7.1, 10.1] | 9.0% [7.5, 10.7] |
+| Answers broken by retrieval | Llama | 13.5% [11.6, 15.5] | 10.0% [8.3, 11.7] | 8.4% [7.1, 10.1] | 9.5% [7.9, 11.3] |
+| | Mistral | 6.5% [5.3, 7.9] | 3.7% [2.8, 4.8] | 3.2% [2.3, 4.2] | 3.2% [2.3, 4.2] |
+| Tokens in (no retrieval: Llama 263 / 273, Mistral 258 / 269) | Llama | 459 / 471 | 5,908 / 5,918 | 6,013 / 6,008 | 5,920 / 5,918 |
+| | Mistral | 454 / 466 | 5,951 / 5,953 | 6,016 / 6,019 | 5,867 / 5,881 |
+| Tokens out (no retrieval: Llama 434 / 449, Mistral 490 / 503) | Llama | 403 / 409 | 316 / 331 | 311 / 332 | 314 / 342 |
+| | Mistral | 472 / 485 | 542 / 553 | 537 / 547 | 534 / 547 |
+| Seconds of the answer call (no retrieval: Llama 4.0 / 4.2, Mistral 10.9 / 11.7) | Llama | 5.4 / 5.7 | 3.5 / 3.7 | 3.2 / 3.7 | 4.4 / 4.8 |
+| | Mistral | 10.6 / 11.5 | 17.6 / 19.5 | 16.8 / 18.2 | 13.5 / 15.9 |
+
+- **The supervisor's answer similarity cannot say more than accuracy here.** The answers are letters, so the chosen option is either the right option (similarity 1) or another option; the median is 1.000 for every system and the mean rises with accuracy (Llama 0.883 to 0.906 for hybrid). It measures how close the wrong options are, not how the model writes.
+- **Explanations lean a little more to the right option once passages are given** (Llama, cosine to the right option 0.669 without retrieval, 0.680 with RAG², hybrid and merge; Wilcoxon r +0.30 to +0.34, Holm p < 0.0001); for Mistral the gain is 0.004 to 0.005 (r +0.12 to +0.17). The share of questions whose explanation is closest to the right option rises for Llama from 40.2% to 48.5% with hybrid (+8.3 points, r +0.37, Holm p < 0.0001); for Mistral from 43.1% to 45.2% (not significant), and to 46.9% with the merge (Holm p 0.016).
+- **Context relevance:** hybrid brings passages that are closer to the question than RAG²'s (Llama mean cosine 0.721 against 0.707, r +0.97: higher for almost every question; best passage 0.790 against 0.780); the merge lies between for Llama and is level with RAG² for Mistral. The standard RAG's single passage (0.721) is not comparable with the means and bests of 32 passages: its k differs.
+- **Grounding:** the explanations of hybrid are closer to their passages than those of RAG² (Llama 0.775 against 0.760, r +0.68; Mistral 0.787 against 0.775, r +0.80); the merge is level with RAG² for Mistral. This is the similarity of two texts, not a check of facts.
+- **Retrieval-induced errors:** hybrid breaks the fewest answers that were right without retrieval (Llama 8.4%, against 10.0% for RAG² and 13.5% for the standard RAG; Mistral 3.2% against 3.7% and 6.5%) and fixes the most for Llama (15.2%); the standard RAG at k = 1 breaks more answers than it fixes for both models.
+- **Retrieval changes the answer letter for 30% (Llama) and 14% (Mistral) of the questions** and the explanation moderately (cosine to the no-retrieval explanation 0.92 and 0.955).
+- **Cost:** the prompt grows from about 270 to about 6,000 tokens; the output shortens for Llama (449 to 331 tokens) and lengthens for Mistral (503 to 553). The seconds are those of the answer call on the host at that time (Llama with passages was not slower than without), so they are not a controlled latency.
+- **Reading the tests:** with 1,272 pairs very small differences reach p < 0.0001; the rank-biserial correlation r (1 = higher for every pair that differs) and the sizes of the differences are what to read. Not measured: judge-based faithfulness and hallucination (paid), context recall (MedQA has no gold passages). Cosine between texts of very different length is a weak signal of agreement.
+
 #### Other approaches that were tried and are not kept (2026-12-19)
 
 These free checks were run on the MedQA validation questions and removed from the repository at the researcher's instruction (code, tests and tables); the numbers below were measured before the removal and cannot be recomputed from the repository now.

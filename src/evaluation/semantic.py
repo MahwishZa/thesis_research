@@ -254,13 +254,18 @@ def column_values(rows, label, column):
     return {r["question_id"]: r[column] for r in rows if r["system"] == label}
 
 
+def number(value):
+    """A figure for a table cell: whole numbers with thousands separators from 100 up (tokens), one decimal from 10 up (seconds), three decimals below (the similarities)."""
+    return f"{value:,.0f}" if abs(value) >= 100 else f"{value:.1f}" if abs(value) >= 10 else f"{value:.3f}"
+
+
 def cell(stats, binary=False):
     """'median / mean' of the statistics, or 'mean [low, high]' as a percentage for a 0/1 column; '-' when there is none."""
     if stats["n"] == 0:
         return "-"
     if binary:
         return f"{100 * stats['mean']:.1f}% [{100 * stats['ci_low']:.1f}, {100 * stats['ci_high']:.1f}]"
-    return f"{stats['median']:.3f} / {stats['mean']:.3f}"
+    return f"{number(stats['median'])} / {number(stats['mean'])}"
 
 
 def build_tables(rows, labels, reference_answer, reference_context):
