@@ -8,6 +8,7 @@ Data and library (free)
   build-index    the MedCPT index of the corpus, one embedding per chunk (data/processed/index/)
   retrieve       the top chunks for each question by MedCPT: the question or the model's reasoning, pooled or balanced over the sources; RAG²'s step
                  (medcpt.baseline) searches and re-ranks with the reasoning, as the paper's Figure 1 and the authors' code (data/processed/retrieval/<dataset>/)
+  vector-index-check  FAISS flat inner-product indexes of the MedCPT index and a check that they find the same chunks as the NumPy search (free; retrieve --backend faiss uses them)
 Systems (paid: need --allow-paid; results/<system>/)
   no_retrieval   no retrieval: the model answers from its own knowledge (src/pipelines/no_retrieval.py)
   standard       the standard RAG: the question is the search text, the top k passages go to one model (src/pipelines/standard.py)
@@ -35,6 +36,7 @@ COMMANDS = {"prepare-medqa": ("src.data.preprocessing", "prepare_medqa_main"),
             "build-corpus": ("src.retrieval.corpus", "build_corpus_main"), "build-index": ("src.retrieval.indexer", "build_index_main"),
             "check-leakage": ("src.retrieval.corpus", "check_leakage_main"), "audit-corpus": ("src.retrieval.corpus", "audit_corpus_main"),
             "retrieve": ("src.retrieval.retriever", "retrieve_main"),
+            "vector-index-check": ("src.retrieval.vector_index", "vector_index_check_main"),
             "no_retrieval": ("src.pipelines.no_retrieval", "no_retrieval_main"),
             "standard": ("src.pipelines.standard", "standard_main"),
             "baseline": ("src.pipelines.baseline", "baseline_main"),

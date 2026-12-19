@@ -7,3 +7,5 @@ torch==2.15.0
 transformers==5.24.0
 numpy==2.4.6
 # huggingface_hub (used by src/models/embeddings.py) comes with transformers. Development only: ruff (the lint, ruff check --select F,E4,E7,E9 .).
+# FAISS (the vector index of src/retrieval/vector_index.py, used with retrieve --backend faiss; the exact flat index): wheels exist for Windows, Linux and macOS, Python 3.11 to 3.13.
+faiss-cpu==1.16.1

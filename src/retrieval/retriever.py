@@ -482,6 +482,7 @@ def retrieve_main(argv=None):
                     "each source; medcpt.baseline keeps the whole re-ranked pool, so every smaller k is chosen from it as the authors' code does)")
     ap.add_argument("--limit", type=int, help="only the first N questions (a quick check; the files then say so)")
     ap.add_argument("--batch-size", type=int, default=32, help="questions encoded together")
+    ap.add_argument("--backend", default="numpy", choices=("numpy", "faiss"), help="the exact search of the chunks: numpy (default) or a FAISS flat inner-product index (needs faiss-cpu; `vector-index-check` shows that it finds the same chunks)")
     ap.add_argument("--rationales", help="for every method made from the model's reasoning (rat, baseline, stepdownpool): the predictions.jsonl of a finished closed-book run whose replies are the queries")
     ap.add_argument("--subqueries", help="for medcpt.stepdownpool and hybrid.stepdownpool: the predictions.jsonl of a finished subqueries run of the same model; each sub-query is searched next to the reasoning")
     ap.add_argument("--data", default="data")
@@ -498,6 +499,10 @@ def retrieve_main(argv=None):
     if (mode in SUBQUERY_MODES) != (a.subqueries is not None):
         raise SystemExit(f"--subqueries goes with medcpt.{STEPDOWN_POOL} and hybrid.{STEPDOWN_POOL}, and only with them")
     log = get_logger("retrieve")
+    if a.backend == "faiss":
+        from src.retrieval.vector_index import faiss_search as search
+    else:
+        search = dense_search
     model = run_model(a.rationales) if mode in REASONING else None            # the model whose reasoning is the query
     if mode in SUBQUERY_MODES and run_model(a.subqueries) != model:
         raise SystemExit(f"the sub-queries were written by {run_model(a.subqueries)} but the reasoning by {model}: one model writes both, as it answers")
@@ -528,7 +533,7 @@ def retrieve_main(argv=None):
     matrix = os.path.join(folder, "embeddings.npy")
     encoder = QUERY_ENCODERS["medcpt"]()
     vectors = encode_queries(flat, encoder, a.batch_size)
-    meta = {**meta, "query_encoder": encoder.describe()}
+    meta = {**meta, "query_encoder": encoder.describe(), "search_backend": a.backend}
     general = None
     if "bge" in parse_method(a.method)[0]:                                     # the hybrid search: BGE next to MedCPT, fused inside each source
         gfolder, gsection = committed_index(a.data, "bge")
@@ -544,10 +549,10 @@ def retrieve_main(argv=None):
     if mode in (BALANCED, *POOLED):
         per_source, best_ranks = {}, {}
         for source, (low, high) in section["row_ranges"].items():           # every source is searched on its own, k hits each
-            rows, scores = dense_search(matrix, vectors, a.k, start=low, stop=high)
+            rows, scores = search(matrix, vectors, a.k, start=low, stop=high)
             found = [[(ids[int(r)], float(s)) for r, s in zip(row, score, strict=True)] for row, score in zip(rows, scores, strict=True)]
             if general:
-                grows, gscores = dense_search(general[0], general[1], a.k, start=low, stop=high)
+                grows, gscores = search(general[0], general[1], a.k, start=low, stop=high)
                 found = [fuse(med, [(ids[int(r)], float(s)) for r, s in zip(grow, gscore, strict=True)], a.k)
                          for med, grow, gscore in zip(found, grows, gscores, strict=True)]
             if mode in UNION_MODES:                                               # one list per query: every list's top k together, each chunk with its best rank
@@ -581,7 +586,7 @@ def retrieve_main(argv=None):
                             "hits_at_k": "the best k by cross-encoder score among the candidates within the first k of their own source: k per "
                                          "source, pooled, re-ranked, k kept, as in the authors' code (main.py --top_k)"}
     else:
-        rows, scores = dense_search(matrix, vectors, a.k)
+        rows, scores = search(matrix, vectors, a.k)
         hits = [[(ids[int(r)], float(s)) for r, s in zip(row, score, strict=True)] for row, score in zip(rows, scores, strict=True)]
     saved = [{"id": q["id"], "hits": [{"id": i, "score": round(s, 6), **({"rank": ranks[n][i]} if ranks else {})} for i, s in h]}
              for n, (q, h) in enumerate(zip(questions, hits, strict=True))]

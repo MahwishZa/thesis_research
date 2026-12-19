@@ -1,5 +1,7 @@
 """Tests of src/retrieval/retriever.py and src/retrieval/subqueries.py: the searches (MedCPT, hybrid, Step-Down pool, re-ranking) and the sub-queries. Unit tests and integration tests (the modules together, on temporary files and fakes) side by side; no network, no key, no credit."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -14,7 +16,7 @@ from src import runner, utils
 from src.data.preprocessing import load_questions
 from src.evaluation import evaluate
 from src.pipelines import baseline, proposed, standard
-from src.retrieval import corpus, indexer, retriever, subqueries
+from src.retrieval import corpus, indexer, retriever, subqueries, vector_index
 from src.utils import (
     file_sha256,
     read_json,
@@ -25,6 +27,7 @@ from src.utils import (
 )
 from tests.offline import (
     MODEL,
+    NEEDS_FAISS,
     NEEDS_NUMPY,
     QUESTIONS,
     SEARCH_CHUNKS,
@@ -177,6 +180,110 @@ class StepdownAndDuplicateTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as stop:
                 evaluate.evaluate_folder(folder, d)
             self.assertIn("not scored", str(stop.exception))
+
+
+@NEEDS_FAISS
+class FaissIndexTests(Library):
+    """src/retrieval/vector_index.py: the FAISS flat index against the NumPy exact search, its saved files, and the check command, on random vectors and the fake library."""
+
+    def setUp(self):
+        super().setUp()
+        import numpy as np
+        vector_index._CACHE.clear()
+        self.np = np
+        rng = np.random.default_rng(1)
+        self.matrix = rng.normal(size=(200, 8)).astype(np.float16)                  # distinct scores: no ties
+        self.path = os.path.join(self.d, "m", "embeddings.npy")
+        os.makedirs(os.path.dirname(self.path))
+        np.save(self.path, self.matrix)
+        self.queries = rng.normal(size=(5, 8)).astype(np.float32)
+
+    def same(self, **kwargs):
+        exact = retriever.dense_search(self.path, self.queries, 7, **kwargs)
+        fast = vector_index.faiss_search(self.path, self.queries, 7, **kwargs)
+        self.np.testing.assert_array_equal(fast[0], exact[0])
+        self.np.testing.assert_allclose(fast[1], exact[1], rtol=1e-4, atol=1e-4)
+        return fast
+
+    def test_the_search_gives_the_rows_and_scores_of_the_exact_search_for_the_whole_file_a_range_and_many_queries(self):
+        self.same()
+        rows, _ = self.same(start=50, stop=120)
+        self.assertTrue(((rows >= 50) & (rows < 120)).all())                          # the rows are numbered in the whole file, inside the range
+        grouped = vector_index.faiss_search(self.path, self.queries, 7, max_queries=2)
+        self.np.testing.assert_array_equal(grouped[0], retriever.dense_search(self.path, self.queries, 7)[0])
+        short = vector_index.faiss_search(self.path, self.queries, 500, start=10, stop=14)
+        self.assertEqual(short[0].shape, (5, 4))                                      # fewer rows than k: all of them
+        self.assertEqual(sorted(short[0][0].tolist()), [10, 11, 12, 13])
+        with self.assertRaises(SystemExit):
+            vector_index.faiss_search(self.path, self.queries, 3, start=150, stop=300)
+
+    def test_equal_scores_come_in_the_order_of_the_lower_row(self):
+        np = self.np
+        twins = np.repeat(np.array([[1, 0], [0, 1], [1, 1]], np.float16), 2, axis=0)      # rows 0, 1 equal; 2, 3 equal; 4, 5 equal
+        path = os.path.join(self.d, "t", "embeddings.npy")
+        os.makedirs(os.path.dirname(path))
+        np.save(path, twins)
+        rows, _ = vector_index.faiss_search(path, np.array([[1, 0]], np.float32), 6)
+        self.assertEqual(rows[0].tolist(), [0, 1, 4, 5, 2, 3])                           # rows 0, 1, 4 and 5 all score 1 and come lower row first; rows 2 and 3 score 0
+        exact = retriever.dense_search(path, np.array([[1, 0]], np.float32), 6)[0]
+        self.assertEqual(rows[0].tolist(), exact[0].tolist())
+
+    def test_the_index_is_saved_read_again_and_made_again_when_the_embeddings_change(self):
+        np = self.np
+        vector_index.faiss_search(self.path, self.queries, 3)
+        index_file, record_file = vector_index.index_files(self.path, 0, 200)
+        self.assertTrue(os.path.isfile(index_file) and os.path.isfile(record_file))
+        vector_index._CACHE.clear()
+        with mock.patch.object(vector_index, "build_index", side_effect=AssertionError("built again")):
+            vector_index.faiss_search(self.path, self.queries, 3)                          # read from the saved file
+        changed = np.random.default_rng(2).normal(size=(200, 8)).astype(np.float16)
+        np.save(self.path, changed)                                                        # another embedding file: the saved index is stale
+        vector_index._CACHE.clear()
+        rows, _ = vector_index.faiss_search(self.path, self.queries, 7)
+        np.testing.assert_array_equal(rows, retriever.dense_search(self.path, self.queries, 7)[0])
+        before = vector_index.index_files(self.path, 50, 120)[0]
+        vector_index.faiss_search(self.path, self.queries, 3, start=50, stop=120)
+        self.assertTrue(os.path.isfile(before))                                            # a range has its own index file
+
+    def test_an_index_already_in_memory_is_used_again_without_reading_or_building_it(self):
+        vector_index.faiss_search(self.path, self.queries, 3)
+        for name in vector_index.index_files(self.path, 0, 200):
+            os.remove(name)                                                                  # nothing on disk any more: a second search must come from memory
+        with mock.patch.object(vector_index, "build_index", side_effect=AssertionError("built again")):
+            rows, _ = vector_index.faiss_search(self.path, self.queries, 3)
+        self.assertEqual(rows.shape, (5, 3))
+
+    def test_the_comparison_counts_identical_searches_the_same_sets_and_the_largest_score_difference(self):
+        np = self.np
+        a = (np.array([[1, 2, 3], [4, 5, 6], [7, 8, 9]]), np.array([[3.0, 2.0, 1.0]] * 3, np.float32))
+        b = (np.array([[1, 2, 3], [5, 4, 6], [7, 8, 10]]), np.array([[3.0, 2.0, 1.0], [3.0, 2.0, 1.0], [3.0, 2.0, 1.25]], np.float32))
+        self.assertEqual(vector_index.comparison(a, b), (1, 2, 0.25))
+
+    def test_the_check_command_prints_a_row_for_every_source_and_the_summary(self):
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            vector_index.vector_index_check_main(["--queries", "6", "--k", "2", "--data", self.d])
+        out = text.getvalue()
+        for source in ("textbooks", "cpg", "pubmed", "pmc"):
+            self.assertIn(source, out)
+        self.assertIn("the same chunks in the same order for", out)
+        self.assertTrue(os.path.isdir(os.path.join(self.d, "processed", "index", "medcpt", "faiss")))
+
+    def test_retrieve_with_the_faiss_backend_finds_chunks_with_the_scores_of_the_numpy_search_and_says_which_backend(self):
+        other = os.path.join(self.dir.name + "_b")
+        shutil.copytree(self.d, other)
+        try:
+            with mock.patch.object(vector_index, "faiss_search", wraps=vector_index.faiss_search) as spy:
+                search(self.d, "--method", "medcpt", "--k", "3")
+                self.assertEqual(spy.call_count, 0)                                          # the default search is NumPy
+                search(other, "--method", "medcpt", "--k", "3", "--backend", "faiss")
+                self.assertGreater(spy.call_count, 0)                                        # and --backend faiss uses the FAISS index
+            scores = lambda d, method: [[round(h["score"], 3) for h in r["hits"]] for r in read_jsonl(os.path.join(retriever.search_folder(d, "medqa", method), "validation.jsonl"))]      # noqa: E731
+            self.assertEqual(scores(self.d, "medcpt"), scores(other, "medcpt"))
+            self.assertEqual(read_json(os.path.join(search_dir(other, "medcpt"), "validation.json"))["search_backend"], "faiss")
+            self.assertEqual(read_json(os.path.join(search_dir(self.d, "medcpt"), "validation.json"))["search_backend"], "numpy")
+        finally:
+            shutil.rmtree(other, ignore_errors=True)
 
 
 class RetrievalTests(unittest.TestCase):

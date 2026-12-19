@@ -160,6 +160,7 @@ SEARCH_CHUNKS = [c for source in indexer.SOURCES for c in SEARCH_CORPUS[source]]
 
 
 NEEDS_NUMPY = unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed here (it is on the researcher's laptop)")
+NEEDS_FAISS = unittest.skipUnless(importlib.util.find_spec("numpy") and importlib.util.find_spec("faiss"), "numpy or faiss is not installed here")
 
 
 class FakeCrossEncoder:
