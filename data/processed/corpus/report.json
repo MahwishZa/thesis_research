@@ -1,0 +1,838 @@
+{
+  "textbooks": {
+    "source": {
+      "repo": "awinml/medqa",
+      "config": "corpus",
+      "revision": "afdb980b627374a7f10a0a11ed68455596c52742",
+      "raw_files": {
+        "textbooks": {
+          "path": "corpus/train.jsonl",
+          "sha256": "d2821c564fb0fb514b594b1f25c9893d1113cb43c3ed5cc0e168982a8a529c8f",
+          "bytes": 89886012
+        }
+      }
+    },
+    "rules": [
+      "text: cleaned like the questions (Unicode NFC, invisible characters removed, whitespace collapsed; no rewording)",
+      "chunks: recursive chunking: lines (paragraphs), then sentence ends, then 128 words, packed in order into chunks of at most 128 words; no overlap, every word in exactly one chunk",
+      "an empty document is skipped; a chunk that repeats an earlier chunk of the same source exactly is removed"
+    ],
+    "chunking": "recursive",
+    "max_words": 128,
+    "overlap_words": 0,
+    "books": 18,
+    "empty_books": [],
+    "chunks": 121547,
+    "words_in_books": 12848911,
+    "chunk_words_summary": {
+      "min": 20,
+      "median": 112,
+      "max": 128,
+      "under_32_words": 741
+    },
+    "repeated_chunks_removed": 28,
+    "per_book": {
+      "anatomy_gray": {
+        "title": "Anatomy_Gray",
+        "words": 352200,
+        "chunks": 3427,
+        "repeated_chunks_removed": 0
+      },
+      "biochemistry_lippincott": {
+        "title": "Biochemistry_Lippincott",
+        "words": 203998,
+        "chunks": 1942,
+        "repeated_chunks_removed": 0
+      },
+      "cell_biology_alberts": {
+        "title": "Cell_Biology_Alberts",
+        "words": 754858,
+        "chunks": 7337,
+        "repeated_chunks_removed": 0
+      },
+      "first_aid_step1": {
+        "title": "First_Aid_Step1",
+        "words": 88762,
+        "chunks": 803,
+        "repeated_chunks_removed": 0
+      },
+      "first_aid_step2": {
+        "title": "First_Aid_Step2",
+        "words": 146337,
+        "chunks": 1296,
+        "repeated_chunks_removed": 0
+      },
+      "gynecology_novak": {
+        "title": "Gynecology_Novak",
+        "words": 816094,
+        "chunks": 7671,
+        "repeated_chunks_removed": 0
+      },
+      "histology_ross": {
+        "title": "Histology_Ross",
+        "words": 461509,
+        "chunks": 4455,
+        "repeated_chunks_removed": 0
+      },
+      "immunology_janeway": {
+        "title": "Immunology_Janeway",
+        "words": 498650,
+        "chunks": 4597,
+        "repeated_chunks_removed": 0
+      },
+      "internalmed_harrison": {
+        "title": "InternalMed_Harrison",
+        "words": 3206314,
+        "chunks": 30569,
+        "repeated_chunks_removed": 1
+      },
+      "neurology_adams": {
+        "title": "Neurology_Adams",
+        "words": 1266188,
+        "chunks": 12009,
+        "repeated_chunks_removed": 0
+      },
+      "obstentrics_williams": {
+        "title": "Obstentrics_Williams",
+        "words": 958801,
+        "chunks": 9255,
+        "repeated_chunks_removed": 2
+      },
+      "pathology_robbins": {
+        "title": "Pathology_Robbins",
+        "words": 453577,
+        "chunks": 4441,
+        "repeated_chunks_removed": 0
+      },
+      "pathoma_husain": {
+        "title": "Pathoma_Husain",
+        "words": 57413,
+        "chunks": 481,
+        "repeated_chunks_removed": 0
+      },
+      "pediatrics_nelson": {
+        "title": "Pediatrics_Nelson",
+        "words": 425115,
+        "chunks": 4173,
+        "repeated_chunks_removed": 22
+      },
+      "pharmacology_katzung": {
+        "title": "Pharmacology_Katzung",
+        "words": 730734,
+        "chunks": 7064,
+        "repeated_chunks_removed": 0
+      },
+      "physiology_levy": {
+        "title": "Physiology_Levy",
+        "words": 408117,
+        "chunks": 3978,
+        "repeated_chunks_removed": 0
+      },
+      "psichiatry_dsm_5": {
+        "title": "Psichiatry_DSM-5",
+        "words": 418604,
+        "chunks": 4044,
+        "repeated_chunks_removed": 2
+      },
+      "surgery_schwartz": {
+        "title": "Surgery_Schwartz",
+        "words": 1601640,
+        "chunks": 14426,
+        "repeated_chunks_removed": 1
+      }
+    },
+    "chunks_before_cleaning": 121968,
+    "cleaning_rules": [
+      "a chunk under 20 words is dropped (a heading or a fragment: almost no information, and noise for the encoders)",
+      "a chunk whose letters are under 55% of its characters without spaces is dropped (a table or a list of numbers)"
+    ],
+    "chunks_dropped_by_cleaning": {
+      "under_20_words": 256,
+      "mostly_not_letters": 117
+    },
+    "decontamination": {
+      "words": 10,
+      "chunks_removed": 48,
+      "chunks_removed_that_shared_a_run_with": {
+        "test": 12,
+        "train": 40,
+        "validation": 15
+      }
+    },
+    "file": "processed/corpus/textbooks.jsonl",
+    "sha256": "6c6c5fb2b3eccd3acaf07a2b1b23eb990fbef9e433aa54789d3c4d2984578649",
+    "ids_unique": true
+  },
+  "pubmed": {
+    "source": {
+      "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/",
+      "files": {
+        "pubmed26n0034.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0034.xml.gz",
+          "sha256": "d4ece97fba2e1ab537c831c1c13d57ab141ace685abea008d8892bad2295e400",
+          "bytes": 11192008,
+          "downloaded": "2026-12-07T16:35:16+00:00",
+          "md5": "2d7782b8c9cf24984c8946c20eac27ef"
+        },
+        "pubmed26n0043.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0043.xml.gz",
+          "sha256": "500115f01832c66ff1456884c4f2ff60629bbef648f47972ae874e82864084df",
+          "bytes": 22244731,
+          "downloaded": "2026-12-07T15:19:23+00:00",
+          "md5": "2c3f75efba4d42acc7a97895ac6a25c3"
+        },
+        "pubmed26n0084.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0084.xml.gz",
+          "sha256": "0139d997473d004aea53ded0cacac74dd162a8c9440325aaa1c542f1fa56d04e",
+          "bytes": 26075920,
+          "downloaded": "2026-12-19T19:43:08+00:00",
+          "md5": "f2a1cd2ea92ea7748878d6af0a215236"
+        },
+        "pubmed26n0101.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0101.xml.gz",
+          "sha256": "2219e54bbc13f9154071e20902283b2e9ad4236c680c8716532cf7111bffe525",
+          "bytes": 24660221,
+          "downloaded": "2026-12-07T16:35:41+00:00",
+          "md5": "b3546ba003e421d2ef311f0fa22482f4"
+        },
+        "pubmed26n0126.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0126.xml.gz",
+          "sha256": "d86a4b3965a05f70fe827e666371838d43ebc5d8c0cecd1de90abcc6d2f54ac8",
+          "bytes": 17857425,
+          "downloaded": "2026-12-19T19:44:07+00:00",
+          "md5": "f06b538b77872380f10bbe735444a3a1"
+        },
+        "pubmed26n0167.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0167.xml.gz",
+          "sha256": "a09196a71edb26ebfa300e59135db2f0bf243ec746b52bddac8b7ab7c00b89f9",
+          "bytes": 10056810,
+          "downloaded": "2026-12-07T15:26:54+00:00",
+          "md5": "6f5d96431c3b826a0916946393edd409"
+        },
+        "pubmed26n0168.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0168.xml.gz",
+          "sha256": "930bb47a2d0f4fb3b86c28f327192cb1c819994ef85d95285c087ba2cfb799ba",
+          "bytes": 10456634,
+          "downloaded": "2026-12-19T19:44:46+00:00",
+          "md5": "b992143a999535c3bc77dafdd619c53d"
+        },
+        "pubmed26n0209.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0209.xml.gz",
+          "sha256": "2de341e0464f4669df01d5a30deea7f0e13adc4cc12c74b761d3a36efbb13649",
+          "bytes": 23768000,
+          "downloaded": "2026-12-19T19:45:14+00:00",
+          "md5": "7fe84187d9b1207e94699804abd61532"
+        },
+        "pubmed26n0234.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0234.xml.gz",
+          "sha256": "a5278debb3c55651b0bf22cffdc602381f8e08a7c3b247c0fef76ac7d43100eb",
+          "bytes": 18406650,
+          "downloaded": "2026-12-07T16:36:12+00:00",
+          "md5": "f64286822fe0b0bbb9097aef9b2c5a1e"
+        },
+        "pubmed26n0251.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0251.xml.gz",
+          "sha256": "c3007dae620a25ddd323f503f678eb800e8f7492308c9d9b4603e9e58745b324",
+          "bytes": 30421594,
+          "downloaded": "2026-12-19T19:45:49+00:00",
+          "md5": "aef2aad066ce7fa84151421e74022bfd"
+        },
+        "pubmed26n0301.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0301.xml.gz",
+          "sha256": "4bf7885cee884647391668af68e206d647f4740c00351b6bbcac55518b15aacd",
+          "bytes": 25344942,
+          "downloaded": "2026-12-07T16:37:00+00:00",
+          "md5": "139392704a360d9260159568d6d71d25"
+        },
+        "pubmed26n0334.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0334.xml.gz",
+          "sha256": "d9d598186801844fbcec237f0875e695f3668b5f0677e58835f21c00db02d62c",
+          "bytes": 23867097,
+          "downloaded": "2026-12-19T19:46:55+00:00",
+          "md5": "214b497d21c2e27da26dfc3b3b2c55c5"
+        },
+        "pubmed26n0367.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0367.xml.gz",
+          "sha256": "779e2e6726df245959d5b1868625756134ef0d7dc3384515b409a2e955fccc4d",
+          "bytes": 27173520,
+          "downloaded": "2026-12-07T16:37:56+00:00",
+          "md5": "54f62534831d2bbefcf8f1f14c7f7ffb"
+        },
+        "pubmed26n0376.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0376.xml.gz",
+          "sha256": "0496ad3a3d3062dce016b21cd3df77a4ccda1e15348250b54fa554769be338bc",
+          "bytes": 25482993,
+          "downloaded": "2026-12-19T19:48:02+00:00",
+          "md5": "a98d328bf0d2e3f4b84a62c8b336dcbd"
+        },
+        "pubmed26n0417.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0417.xml.gz",
+          "sha256": "d0b847d1d5ec543858e9980022b196e92afdfd8f8874a1181c48c93af1fb617a",
+          "bytes": 29006247,
+          "downloaded": "2026-12-19T19:48:33+00:00",
+          "md5": "52db5f330b028c23f368988064675b21"
+        },
+        "pubmed26n0434.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0434.xml.gz",
+          "sha256": "c39932f61ccde249e4effb765330cdd014f5aa9015b0959f755244c871a346ae",
+          "bytes": 7138187,
+          "downloaded": "2026-12-07T16:38:33+00:00",
+          "md5": "74b11f3b7b07d600ec4c9dcbd513ca5c"
+        },
+        "pubmed26n0500.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0500.xml.gz",
+          "sha256": "387c0eb95bdbd15842c82040b088c5b5757d1382d72317261c27ef0cc860052b",
+          "bytes": 29763606,
+          "downloaded": "2026-12-19T19:49:27+00:00",
+          "md5": "4ee4d441479af46d335f1da0e4375899"
+        },
+        "pubmed26n0501.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0501.xml.gz",
+          "sha256": "c0201cb56dbb344e498d4f70fe6a9285abcb2bc8f6474676e7d958a68f411be1",
+          "bytes": 29467575,
+          "downloaded": "2026-12-07T16:00:09+00:00",
+          "md5": "e02c3f2277d0ba16c34ddc43f56c8bf6"
+        },
+        "pubmed26n0542.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0542.xml.gz",
+          "sha256": "9a94a9f5aba8d501623803787a8a7c2ce77f849bf191b57712819f53eec2610b",
+          "bytes": 29379607,
+          "downloaded": "2026-12-19T19:50:39+00:00",
+          "md5": "a318e56b483a6980da02dda02de4534f"
+        },
+        "pubmed26n0567.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0567.xml.gz",
+          "sha256": "fdaeb3e23ffdb2b24ddd6c0a70a252657f43a324a847c1064ff1147a17786d9f",
+          "bytes": 32285035,
+          "downloaded": "2026-12-07T16:40:08+00:00",
+          "md5": "c1cae4b09a279dc55c7185ecd8f4a80e"
+        },
+        "pubmed26n0584.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0584.xml.gz",
+          "sha256": "4fa63853a5b341c4848a7abe6067560a08ca5a8d6fbc650f6a83468c184b586d",
+          "bytes": 22830978,
+          "downloaded": "2026-12-19T19:51:42+00:00",
+          "md5": "bf505b2f61fb98dcfb405adde76c77fc"
+        },
+        "pubmed26n0634.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0634.xml.gz",
+          "sha256": "5939f6e96a05a6bb400ca994547e384c73a64bb9a9b77d77344219ab9fafeb4d",
+          "bytes": 37997819,
+          "downloaded": "2026-12-07T16:40:43+00:00",
+          "md5": "56327db14834d58dd3a4b13c4f46dc4d"
+        },
+        "pubmed26n0668.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0668.xml.gz",
+          "sha256": "360a6636582d98627552c23aaeb0a5c57a39cdddc43735488f58dd31dbfebd38",
+          "bytes": 37156185,
+          "downloaded": "2026-12-19T19:52:47+00:00",
+          "md5": "39c43c01e0598616361e67cf8e74ef01"
+        },
+        "pubmed26n0701.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0701.xml.gz",
+          "sha256": "8544757dd567285c8195b1ba5706e2e3a15f089eb218446dc38fd387dca7853f",
+          "bytes": 40032952,
+          "downloaded": "2026-12-07T16:42:09+00:00",
+          "md5": "5d3b0e2185e32329cb8c2412ba0ac256"
+        },
+        "pubmed26n0710.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0710.xml.gz",
+          "sha256": "8f76ef4c3be51401b77f76193f595e1ba641b7a4adb2549dfe59b8062a7cc571",
+          "bytes": 41825450,
+          "downloaded": "2026-12-07T16:21:09+00:00",
+          "md5": "66da298a1cfd8a5df1e6e717aba4da66"
+        },
+        "pubmed26n0751.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0751.xml.gz",
+          "sha256": "106e1c13c181ae6658abef60b35748e1cf6fdc5261a1b78503689dc654cc611e",
+          "bytes": 43099398,
+          "downloaded": "2026-12-19T19:54:33+00:00",
+          "md5": "b5958c970a3976040ac389a8cbad0c6f"
+        },
+        "pubmed26n0768.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0768.xml.gz",
+          "sha256": "e08accaf214e7641a8a8902ca11dfa06cf9ecfa41ed2b15db80d6452f8348504",
+          "bytes": 43571086,
+          "downloaded": "2026-12-07T16:43:12+00:00",
+          "md5": "f4d19d56575acbb68c7596efbd9f7529"
+        },
+        "pubmed26n0793.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0793.xml.gz",
+          "sha256": "43371e3d1e4ecaf9aadc23bd358c08d4429639e481754aec1f9efd92316ea0b1",
+          "bytes": 44958105,
+          "downloaded": "2026-12-19T19:56:00+00:00",
+          "md5": "5a2dd82951be2440f4c0d3a07bb853fa"
+        },
+        "pubmed26n0834.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0834.xml.gz",
+          "sha256": "89cd5107fd14898aba1fdb2f596864eb06da4d84d7bb0b30d6d045568c592f3e",
+          "bytes": 48062358,
+          "downloaded": "2026-12-07T16:44:08+00:00",
+          "md5": "f42542a00a9b39287be957691ccf8f3c"
+        },
+        "pubmed26n0835.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0835.xml.gz",
+          "sha256": "7893d36d02dd2af0c0b8f056ce2edbd15f54f48669841b41a4449a49d054b01b",
+          "bytes": 47793508,
+          "downloaded": "2026-12-19T19:57:33+00:00",
+          "md5": "8ab9511e8531a52e02fb1a55efe44637"
+        },
+        "pubmed26n0876.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0876.xml.gz",
+          "sha256": "fe98a266e8e675ffd3f383beb5d56fafbd199b1d89fdbf78a493257822c687fd",
+          "bytes": 48829947,
+          "downloaded": "2026-12-19T19:58:27+00:00",
+          "md5": "d733d3db8039cddc8df1ef8d48c72254"
+        },
+        "pubmed26n0901.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0901.xml.gz",
+          "sha256": "7fa9cb85ffed0784138e4f8231251ad6f1d9167edf9024271e05c19c7ddb6b70",
+          "bytes": 47947906,
+          "downloaded": "2026-12-07T16:45:11+00:00",
+          "md5": "1b86465f57a25546652c958b3d53b214"
+        },
+        "pubmed26n0918.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0918.xml.gz",
+          "sha256": "14f96246b1d9615870f74399212ce383b46cf38c7bbc953d7bab7c3d15d27048",
+          "bytes": 46949138,
+          "downloaded": "2026-12-19T19:59:44+00:00",
+          "md5": "d3e0778b3c0e87591a045b4a654a802d"
+        },
+        "pubmed26n0968.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n0968.xml.gz",
+          "sha256": "7230fabc55f39a2af84ed5840626e2bea73c34ad2504f345bdd8c37eb369a84a",
+          "bytes": 39423637,
+          "downloaded": "2026-12-07T16:46:02+00:00",
+          "md5": "d89789ffacd52a4b0a8d7c37c1789d5f"
+        },
+        "pubmed26n1001.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n1001.xml.gz",
+          "sha256": "fb89868d9282b85bcd4780fc25c37c2e358100f849b2626534e7b19f7a4c0c4b",
+          "bytes": 62065259,
+          "downloaded": "2026-12-19T20:01:12+00:00",
+          "md5": "b267ed3eca16be6230492331d45fc0ca"
+        },
+        "pubmed26n1034.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n1034.xml.gz",
+          "sha256": "43b09987e5b3a7faa2733d398373219aef68e4e1efb0a4476332d4118ce5e023",
+          "bytes": 66958787,
+          "downloaded": "2026-12-07T16:46:43+00:00",
+          "md5": "8bba86cc3d6d8e5dfc62fcd5df94e340"
+        },
+        "pubmed26n1043.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n1043.xml.gz",
+          "sha256": "1fd8ad68f3383ed2bbae50542871b7eb8a9aa3d2b2994ac52ce5d0449d1a9d70",
+          "bytes": 68382342,
+          "downloaded": "2026-12-19T20:02:33+00:00",
+          "md5": "61866adacba75dcc89129f29353c2b71"
+        },
+        "pubmed26n1084.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n1084.xml.gz",
+          "sha256": "de0e609540bfc371d0920f4e4839c1f037c90606a27bd872cead0c534e151f97",
+          "bytes": 71537093,
+          "downloaded": "2026-12-19T20:03:30+00:00",
+          "md5": "35541e37dbbe7c154af77d199dea52c5"
+        },
+        "pubmed26n1101.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n1101.xml.gz",
+          "sha256": "06f89294d4b45c64537b94145c86030c3b509d23f0ae83d97f7a120944a0f657",
+          "bytes": 70689980,
+          "downloaded": "2026-12-07T16:47:53+00:00",
+          "md5": "ffb139873dfdd35c57ee5bca55f7b843"
+        },
+        "pubmed26n1167.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n1167.xml.gz",
+          "sha256": "17eb468246fd8ef6f7519d6e28738635b28d16917ff614eaedf4df8b927eae79",
+          "bytes": 73227245,
+          "downloaded": "2026-12-19T20:05:10+00:00",
+          "md5": "b95aaa9a65420d7e4984d07b98392141"
+        },
+        "pubmed26n1168.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n1168.xml.gz",
+          "sha256": "64a0a4abfea2f46303f507e4af502f8ccffd288929926f4ce3dfea1afec83402",
+          "bytes": 74044030,
+          "downloaded": "2026-12-07T16:48:58+00:00",
+          "md5": "3f2b021fbb2d7c0a1f2669ded8c4cdb8"
+        },
+        "pubmed26n1209.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n1209.xml.gz",
+          "sha256": "7c914d1d987edf3a8fbeffd20ab624c0cc60af38883c13e283a15d39bdb093ec",
+          "bytes": 70093837,
+          "downloaded": "2026-12-19T20:06:50+00:00",
+          "md5": "50ee61705180bc9dcf9be1534351e69e"
+        },
+        "pubmed26n1234.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n1234.xml.gz",
+          "sha256": "1a2883b1b3ec3890214f2ffbb1776c0ba14f289ac0b3c6b612e2049426ce40d3",
+          "bytes": 76732568,
+          "downloaded": "2026-12-07T16:49:54+00:00",
+          "md5": "85a17bb8f80f0626a5bcb8d5ed1902e1"
+        },
+        "pubmed26n1251.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n1251.xml.gz",
+          "sha256": "650e96ceac7180df726bddea1080dac6e3ac9d33e402f4cde82c80bd9c8acf08",
+          "bytes": 78908780,
+          "downloaded": "2026-12-19T20:08:26+00:00",
+          "md5": "2b7aea1d802a60e61a1a73310aca4609"
+        },
+        "pubmed26n1301.xml.gz": {
+          "url": "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/pubmed26n1301.xml.gz",
+          "sha256": "f2e1a9335884dd1001c8bfc8cf1e76958d3e4eb27343931b590c8c115c042944",
+          "bytes": 78061585,
+          "downloaded": "2026-12-07T16:50:52+00:00",
+          "md5": "29c43305578fb66b442dc1c277b14831"
+        }
+      },
+      "scope": "45 files spread over the 2026 baseline (pubmed26n0034.xml.gz to pubmed26n1301.xml.gz of 1334): the 20 of the first build and more between them"
+    },
+    "rules": [
+      "text: cleaned like the questions (Unicode NFC, invisible characters removed, whitespace collapsed; no rewording)",
+      "chunks: recursive chunking: lines (paragraphs), then sentence ends, then 128 words, packed in order into chunks of at most 128 words; no overlap, every word in exactly one chunk",
+      "an empty document is skipped; a chunk that repeats an earlier chunk of the same source exactly is removed",
+      "pubmed: 'Title. Abstract' (labelled parts as 'Label: text'); citations without an abstract skipped; a PMID seen before skipped"
+    ],
+    "chunking": "recursive",
+    "max_words": 128,
+    "overlap_words": 0,
+    "citations": 1350000,
+    "without_abstract_skipped": 360804,
+    "with_abstract": 985485,
+    "retraction_or_erratum_skipped": 3711,
+    "chunks": 2218183,
+    "repeated_chunks_removed": 441,
+    "chunk_words_summary": {
+      "min": 20,
+      "median": 103,
+      "max": 128,
+      "under_32_words": 102311
+    },
+    "languages": {
+      "eng": 922856,
+      "chi": 12447,
+      "rus": 9865,
+      "ger": 9072,
+      "fre": 8387,
+      "jpn": 5618,
+      "spa": 5242,
+      "ita": 2816,
+      "pol": 2299,
+      "por": 1443,
+      "dut": 782,
+      "cze": 750,
+      "rum": 501,
+      "hun": 480,
+      "ukr": 398,
+      "bul": 393,
+      "dan": 337,
+      "tur": 281,
+      "kor": 280,
+      "nor": 232,
+      "srp": 201,
+      "slo": 168,
+      "hrv": 163,
+      "heb": 163,
+      "swe": 128,
+      "gre": 62,
+      "fin": 44,
+      "lit": 29,
+      "afr": 27,
+      "ice": 12,
+      "cat": 3,
+      "mul": 3,
+      "ara": 2,
+      "tha": 1
+    },
+    "years": {
+      "1906": 1,
+      "1913": 7,
+      "1915": 3,
+      "1916": 41,
+      "1917": 2,
+      "1919": 73,
+      "1920": 89,
+      "1921": 56,
+      "1922": 2,
+      "1923": 1,
+      "1924": 3,
+      "1927": 3,
+      "1928": 1,
+      "1929": 5,
+      "1930": 2,
+      "1932": 4,
+      "1933": 7,
+      "1934": 1,
+      "1936": 2,
+      "1938": 2,
+      "1939": 1,
+      "1950": 1,
+      "1953": 1,
+      "1955": 115,
+      "1956": 33,
+      "1957": 4,
+      "1958": 1,
+      "1959": 2,
+      "1960": 7,
+      "1961": 3,
+      "1962": 5,
+      "1963": 3,
+      "1964": 9,
+      "1965": 6,
+      "1966": 22,
+      "1967": 20,
+      "1968": 34,
+      "1969": 44,
+      "1970": 65,
+      "1971": 47,
+      "1972": 1776,
+      "1973": 448,
+      "1974": 395,
+      "1975": 608,
+      "1976": 8361,
+      "1977": 470,
+      "1978": 455,
+      "1979": 491,
+      "1980": 1002,
+      "1981": 12297,
+      "1982": 18685,
+      "1983": 2634,
+      "1984": 659,
+      "1985": 703,
+      "1986": 19458,
+      "1987": 13478,
+      "1988": 8339,
+      "1989": 23825,
+      "1990": 764,
+      "1991": 1260,
+      "1992": 23257,
+      "1993": 304,
+      "1994": 3633,
+      "1995": 21632,
+      "1996": 4672,
+      "1997": 18278,
+      "1998": 3933,
+      "1999": 17890,
+      "2000": 23192,
+      "2001": 19079,
+      "2002": 2125,
+      "2003": 23671,
+      "2004": 44140,
+      "2005": 2694,
+      "2006": 15016,
+      "2007": 32846,
+      "2008": 7584,
+      "2009": 22940,
+      "2010": 23121,
+      "2011": 36909,
+      "2012": 19306,
+      "2013": 43987,
+      "2014": 29070,
+      "2015": 46008,
+      "2016": 27587,
+      "2017": 44071,
+      "2018": 18094,
+      "2019": 29930,
+      "2020": 47988,
+      "2021": 51223,
+      "2022": 39057,
+      "2023": 41054,
+      "2024": 54721,
+      "2025": 28931,
+      "2026": 545,
+      "Fall": 48,
+      "Spri": 30,
+      "Summ": 74,
+      "Wint": 9
+    },
+    "chunks_before_cleaning": 2253469,
+    "cleaning_rules": [
+      "a chunk under 20 words is dropped (a heading or a fragment: almost no information, and noise for the encoders)",
+      "a chunk whose letters are under 55% of its characters without spaces is dropped (a table or a list of numbers)"
+    ],
+    "chunks_dropped_by_cleaning": {
+      "under_20_words": 34505,
+      "mostly_not_letters": 489
+    },
+    "decontamination": {
+      "words": 10,
+      "chunks_removed": 292,
+      "chunks_removed_that_shared_a_run_with": {
+        "train": 267,
+        "validation": 18,
+        "test": 19
+      }
+    },
+    "file": "processed/corpus/pubmed.jsonl",
+    "sha256": "ed0ed3f8c05dc2317e690db01886cbf7e5cc49bbc4344fc9685c0ce3cf1d65f2",
+    "ids_unique": true
+  },
+  "cpg": {
+    "source": {
+      "repo": "epfl-llm/guidelines",
+      "revision": "a8f0269471088e4c8aafe2319f30c14b2fad82bc",
+      "raw_files": {
+        "guidelines": {
+          "path": "open_guidelines.jsonl",
+          "sha256": "02d6e8627db516ab4b577d8d03480b65a7fda87cd69e5659815058499757be54",
+          "bytes": 877724423
+        }
+      },
+      "fields_found": [
+        "clean_text",
+        "id",
+        "overview",
+        "raw_text",
+        "source",
+        "title",
+        "url"
+      ],
+      "note": "full-text clinical guidelines of the Meditron project (the licence differs by issuing body)"
+    },
+    "rules": [
+      "text: cleaned like the questions (Unicode NFC, invisible characters removed, whitespace collapsed; no rewording)",
+      "chunks: recursive chunking: lines (paragraphs), then sentence ends, then 128 words, packed in order into chunks of at most 128 words; no overlap, every word in exactly one chunk",
+      "an empty document is skipped; a chunk that repeats an earlier chunk of the same source exactly is removed",
+      "cpg: 'Title. Text' of the clean_text of each guideline, markdown heading marks (#) removed; skipped: under 50 words, not English"
+    ],
+    "chunking": "recursive",
+    "max_words": 128,
+    "overlap_words": 0,
+    "documents": 37970,
+    "documents_chunked": 36848,
+    "not_english_skipped": 1073,
+    "under_50_words_skipped": 49,
+    "chunks": 634964,
+    "repeated_chunks_removed": 11864,
+    "chunk_words_summary": {
+      "min": 20,
+      "median": 110.0,
+      "max": 128,
+      "under_32_words": 5801
+    },
+    "chunks_by_issuing_body": {
+      "wikidoc": 320393,
+      "pubmed": 105938,
+      "nice": 77720,
+      "cdc": 63815,
+      "who": 30699,
+      "cma": 16502,
+      "icrc": 11885,
+      "spor": 10052,
+      "cco": 1957
+    },
+    "chunks_before_cleaning": 638961,
+    "cleaning_rules": [
+      "a chunk under 20 words is dropped (a heading or a fragment: almost no information, and noise for the encoders)",
+      "a chunk whose letters are under 55% of its characters without spaces is dropped (a table or a list of numbers)"
+    ],
+    "chunks_dropped_by_cleaning": {
+      "under_20_words": 3539,
+      "mostly_not_letters": 412
+    },
+    "decontamination": {
+      "words": 10,
+      "chunks_removed": 46,
+      "chunks_removed_that_shared_a_run_with": {
+        "train": 45,
+        "test": 2,
+        "validation": 5
+      }
+    },
+    "file": "processed/corpus/cpg.jsonl",
+    "sha256": "d26d4c6526aef0749eb9ce827c2e36192ce43e9e79b95f128e9f66145c73b07a",
+    "ids_unique": true
+  },
+  "pmc": {
+    "source": {
+      "bucket": "https://pmc-oa-opendata.s3.amazonaws.com/",
+      "raw_file": {
+        "path": "raw/pmc/articles.jsonl",
+        "bytes": 1394408147,
+        "sha256": "7c5d27e61820dfde789992ce53c23699588969b22bbaf3c3e67df846ab6a7ea3"
+      },
+      "download": {
+        "bucket": "https://pmc-oa-opendata.s3.amazonaws.com/",
+        "articles_asked_for": 24000,
+        "downloaded_articles": 29060,
+        "candidates": 23185,
+        "skipped": {
+          "not_open_access": 3848,
+          "historical_ocr_scan": 895,
+          "retracted": 63
+        },
+        "id_max": 14000000,
+        "consecutive_folders_per_probe": 5,
+        "kept_json_fields": [
+          "pmcid",
+          "version",
+          "pmid",
+          "doi",
+          "title",
+          "citation",
+          "is_pmc_openaccess",
+          "is_manuscript",
+          "is_historical_ocr",
+          "is_retracted",
+          "license_code",
+          "text_url"
+        ],
+        "downloaded": "2026-12-19T19:34:57+00:00"
+      },
+      "scope": "29060 open-access article versions spread evenly over the PMC accession numbers (the article's own plain text, README of the bucket)"
+    },
+    "rules": [
+      "text: cleaned like the questions (Unicode NFC, invisible characters removed, whitespace collapsed; no rewording)",
+      "chunks: recursive chunking: lines (paragraphs), then sentence ends, then 128 words, packed in order into chunks of at most 128 words; no overlap, every word in exactly one chunk",
+      "an empty document is skipped; a chunk that repeats an earlier chunk of the same source exactly is removed",
+      "pmc: 'Title. Body' (the plain text after the article information, without the reference list and without table rows); skipped: no body found, under 100 words, not English"
+    ],
+    "chunking": "recursive",
+    "max_words": 128,
+    "overlap_words": 0,
+    "articles_downloaded": 29060,
+    "no_reference_list_found": 2933,
+    "under_100_words_skipped": 384,
+    "not_english_skipped": 217,
+    "later_version_of_an_article_skipped": 142,
+    "articles_chunked": 28317,
+    "chunks": 1318649,
+    "repeated_chunks_removed": 3834,
+    "chunk_words_summary": {
+      "min": 20,
+      "median": 112,
+      "max": 128,
+      "under_32_words": 9981
+    },
+    "licences": {
+      "CC BY": 17997,
+      "CC BY-NC-ND": 3749,
+      "CC BY-NC": 3316,
+      "null": 1946,
+      "CC BY-NC-SA": 1040,
+      "CC0": 131,
+      "TDM": 93,
+      "CC BY-ND": 44,
+      "CC BY-SA": 1
+    },
+    "chunks_before_cleaning": 1327545,
+    "cleaning_rules": [
+      "a chunk under 20 words is dropped (a heading or a fragment: almost no information, and noise for the encoders)",
+      "a chunk whose letters are under 55% of its characters without spaces is dropped (a table or a list of numbers)"
+    ],
+    "chunks_dropped_by_cleaning": {
+      "under_20_words": 4347,
+      "mostly_not_letters": 4369
+    },
+    "decontamination": {
+      "words": 10,
+      "chunks_removed": 180,
+      "chunks_removed_that_shared_a_run_with": {
+        "train": 158,
+        "validation": 25,
+        "test": 24
+      }
+    },
+    "file": "processed/corpus/pmc.jsonl",
+    "sha256": "44d43be0d663aec8b59a08203386620c0d83b95f1e9dea285e16853310822950",
+    "ids_unique": true
+  }
+}
