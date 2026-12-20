@@ -1,0 +1,254 @@
+{
+  "rules": {
+    "starts_lower_case": "the first character of the chunk is a lower-case letter (cut in the middle of a sentence)",
+    "ends_without_closing_punctuation": "the last character is not one of .!?:;)\"'",
+    "with_markdown_heading": "a run of # signs followed by a space (a markdown heading)",
+    "start_with_the_previous_chunks_last_words": "the first 8 words occur in the chunk before (the overlap)",
+    "glued_looking_words": "rare words (under 20 uses) made of a function word and a frequent word (over 99 uses): a heuristic"
+  },
+  "corpus": {
+    "textbooks": "6c6c5fb2b3eccd3acaf07a2b1b23eb990fbef9e433aa54789d3c4d2984578649",
+    "cpg": "d26d4c6526aef0749eb9ce827c2e36192ce43e9e79b95f128e9f66145c73b07a",
+    "pubmed": "ed0ed3f8c05dc2317e690db01886cbf7e5cc49bbc4344fc9685c0ce3cf1d65f2",
+    "pmc": "44d43be0d663aec8b59a08203386620c0d83b95f1e9dea285e16853310822950"
+  },
+  "sources": {
+    "textbooks": {
+      "chunks": 121547,
+      "starts_lower_case": 4042,
+      "ends_without_closing_punctuation": 13413,
+      "under_20_words": 0,
+      "with_markdown_heading": 6,
+      "start_with_the_previous_chunks_last_words": 145,
+      "first_ids_lower_case": [
+        "textbook-anatomy_gray-00571",
+        "textbook-anatomy_gray-00702",
+        "textbook-anatomy_gray-00959",
+        "textbook-anatomy_gray-01051",
+        "textbook-anatomy_gray-01369"
+      ],
+      "words": 12821642,
+      "glued_looking_words": 3171,
+      "most_frequent_glued_looking_words": [
+        [
+          "bycontrast",
+          18
+        ],
+        [
+          "inevident",
+          15
+        ],
+        [
+          "withtime",
+          14
+        ],
+        [
+          "ofobstetricians",
+          13
+        ],
+        [
+          "orringer",
+          12
+        ],
+        [
+          "thepatient",
+          10
+        ],
+        [
+          "ingeneral",
+          10
+        ],
+        [
+          "ofwomen",
+          10
+        ],
+        [
+          "inchildren",
+          9
+        ],
+        [
+          "foration",
+          9
+        ]
+      ]
+    },
+    "cpg": {
+      "chunks": 634964,
+      "starts_lower_case": 11872,
+      "ends_without_closing_punctuation": 187134,
+      "under_20_words": 0,
+      "with_markdown_heading": 4,
+      "start_with_the_previous_chunks_last_words": 7001,
+      "first_ids_lower_case": [
+        "cpg-000008-00095",
+        "cpg-000026-00005",
+        "cpg-000043-00036",
+        "cpg-000044-00011",
+        "cpg-000044-00034"
+      ],
+      "words": 64956462,
+      "glued_looking_words": 1660,
+      "most_frequent_glued_looking_words": [
+        [
+          "toperson",
+          15
+        ],
+        [
+          "totreat",
+          15
+        ],
+        [
+          "tohuman",
+          14
+        ],
+        [
+          "tosevere",
+          13
+        ],
+        [
+          "assyria",
+          13
+        ],
+        [
+          "andtreat",
+          13
+        ],
+        [
+          "tomoderate",
+          13
+        ],
+        [
+          "incurved",
+          11
+        ],
+        [
+          "tonight",
+          10
+        ],
+        [
+          "indecent",
+          10
+        ]
+      ]
+    },
+    "pubmed": {
+      "chunks": 2218183,
+      "starts_lower_case": 3895,
+      "ends_without_closing_punctuation": 2023,
+      "under_20_words": 0,
+      "with_markdown_heading": 85,
+      "start_with_the_previous_chunks_last_words": 724,
+      "from_2025_on": 77142,
+      "first_ids_lower_case": [
+        "pubmed-1016187-00002",
+        "pubmed-1023274-00002",
+        "pubmed-1023338-00002",
+        "pubmed-1029014-00000",
+        "pubmed-1033073-00000"
+      ],
+      "words": 205872313,
+      "glued_looking_words": 2688,
+      "most_frequent_glued_looking_words": [
+        [
+          "instent",
+          18
+        ],
+        [
+          "tocovid",
+          17
+        ],
+        [
+          "ischemically",
+          16
+        ],
+        [
+          "formose",
+          15
+        ],
+        [
+          "formates",
+          15
+        ],
+        [
+          "islanded",
+          14
+        ],
+        [
+          "inharmonic",
+          14
+        ],
+        [
+          "inconsiderable",
+          14
+        ],
+        [
+          "insusceptibility",
+          14
+        ],
+        [
+          "associability",
+          14
+        ]
+      ]
+    },
+    "pmc": {
+      "chunks": 1318649,
+      "starts_lower_case": 16192,
+      "ends_without_closing_punctuation": 301563,
+      "under_20_words": 0,
+      "with_markdown_heading": 1807,
+      "start_with_the_previous_chunks_last_words": 3265,
+      "first_ids_lower_case": [
+        "pmc-PMC2917002-00011",
+        "pmc-PMC2917002-00013",
+        "pmc-PMC8751000-00052",
+        "pmc-PMC8751004-00052",
+        "pmc-PMC2041814-00017"
+      ],
+      "words": 137512789,
+      "glued_looking_words": 2455,
+      "most_frequent_glued_looking_words": [
+        [
+          "inworks",
+          19
+        ],
+        [
+          "foreach",
+          17
+        ],
+        [
+          "atlpcat",
+          16
+        ],
+        [
+          "fornara",
+          16
+        ],
+        [
+          "incorpora",
+          15
+        ],
+        [
+          "theoncologist",
+          15
+        ],
+        [
+          "ingruber",
+          14
+        ],
+        [
+          "ofclinical",
+          14
+        ],
+        [
+          "incapacitance",
+          12
+        ],
+        [
+          "tomales",
+          12
+        ]
+      ]
+    }
+  }
+}

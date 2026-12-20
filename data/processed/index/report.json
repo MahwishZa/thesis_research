@@ -1,0 +1,160 @@
+{
+  "bge": {
+    "encoder": {
+      "encoder": "bge-small",
+      "model": "BAAI/bge-small-en-v1.5",
+      "revision": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+      "precision": "float16",
+      "max_tokens": 512,
+      "dim": 384,
+      "vector": "[CLS] of the last layer",
+      "input": "the chunk text"
+    },
+    "sources": [
+      "textbooks",
+      "cpg",
+      "pubmed",
+      "pmc"
+    ],
+    "corpus": {
+      "textbooks": {
+        "file": "processed/corpus/textbooks.jsonl",
+        "sha256": "6c6c5fb2b3eccd3acaf07a2b1b23eb990fbef9e433aa54789d3c4d2984578649",
+        "chunks": 121547
+      },
+      "cpg": {
+        "file": "processed/corpus/cpg.jsonl",
+        "sha256": "d26d4c6526aef0749eb9ce827c2e36192ce43e9e79b95f128e9f66145c73b07a",
+        "chunks": 634964
+      },
+      "pubmed": {
+        "file": "processed/corpus/pubmed.jsonl",
+        "sha256": "ed0ed3f8c05dc2317e690db01886cbf7e5cc49bbc4344fc9685c0ce3cf1d65f2",
+        "chunks": 2218183
+      },
+      "pmc": {
+        "file": "processed/corpus/pmc.jsonl",
+        "sha256": "44d43be0d663aec8b59a08203386620c0d83b95f1e9dea285e16853310822950",
+        "chunks": 1318649
+      }
+    },
+    "rows": 4293343,
+    "dim": 384,
+    "dtype": "float16 (<f2)",
+    "row_ranges": {
+      "textbooks": [
+        0,
+        121547
+      ],
+      "cpg": [
+        121547,
+        756511
+      ],
+      "pubmed": [
+        756511,
+        2974694
+      ],
+      "pmc": [
+        2974694,
+        4293343
+      ]
+    },
+    "device": "cuda",
+    "gpu": "NVIDIA GeForce RTX 2050",
+    "batch_size": 32,
+    "files": {
+      "embeddings.npy": {
+        "file": "processed/index/bge/embeddings.npy",
+        "sha256": "95073692ab865c059a78c4e01755b781c4fd2faafb1450eda192a13f21874704"
+      },
+      "ids.txt": {
+        "file": "processed/index/bge/ids.txt",
+        "sha256": "c62b089fe2f4736d290084d4ce6c0626ce5e9fef77559d740d89671f385237e6"
+      }
+    },
+    "last_session": {
+      "rows_encoded": 4293343,
+      "seconds": 15145.2,
+      "rows_per_second": 283.5
+    }
+  },
+  "medcpt": {
+    "encoder": {
+      "encoder": "medcpt",
+      "model": "ncbi/MedCPT-Article-Encoder",
+      "revision": "d05a736da4bb84ee4057b7f7999485be6ed85465",
+      "precision": "float16",
+      "max_tokens": 512,
+      "dim": 768,
+      "vector": "[CLS] of the last layer; inner product",
+      "input": "[title, text]"
+    },
+    "sources": [
+      "textbooks",
+      "cpg",
+      "pubmed",
+      "pmc"
+    ],
+    "corpus": {
+      "textbooks": {
+        "file": "processed/corpus/textbooks.jsonl",
+        "sha256": "6c6c5fb2b3eccd3acaf07a2b1b23eb990fbef9e433aa54789d3c4d2984578649",
+        "chunks": 121547
+      },
+      "cpg": {
+        "file": "processed/corpus/cpg.jsonl",
+        "sha256": "d26d4c6526aef0749eb9ce827c2e36192ce43e9e79b95f128e9f66145c73b07a",
+        "chunks": 634964
+      },
+      "pubmed": {
+        "file": "processed/corpus/pubmed.jsonl",
+        "sha256": "ed0ed3f8c05dc2317e690db01886cbf7e5cc49bbc4344fc9685c0ce3cf1d65f2",
+        "chunks": 2218183
+      },
+      "pmc": {
+        "file": "processed/corpus/pmc.jsonl",
+        "sha256": "44d43be0d663aec8b59a08203386620c0d83b95f1e9dea285e16853310822950",
+        "chunks": 1318649
+      }
+    },
+    "rows": 4293343,
+    "dim": 768,
+    "dtype": "float16 (<f2)",
+    "row_ranges": {
+      "textbooks": [
+        0,
+        121547
+      ],
+      "cpg": [
+        121547,
+        756511
+      ],
+      "pubmed": [
+        756511,
+        2974694
+      ],
+      "pmc": [
+        2974694,
+        4293343
+      ]
+    },
+    "device": "cuda",
+    "gpu": "NVIDIA GeForce RTX 2050",
+    "batch_size": 32,
+    "files": {
+      "embeddings.npy": {
+        "file": "processed/index/medcpt/embeddings.npy",
+        "sha256": "b725a535f8ff11e846c9624837e64ae188a72e5f5d875a465d0ced3062656a75"
+      },
+      "ids.txt": {
+        "file": "processed/index/medcpt/ids.txt",
+        "sha256": "c62b089fe2f4736d290084d4ce6c0626ce5e9fef77559d740d89671f385237e6"
+      }
+    },
+    "last_session": {
+      "rows_encoded": 4293343,
+      "seconds": 22113.9,
+      "rows_per_second": 194.1
+    }
+  }
+}

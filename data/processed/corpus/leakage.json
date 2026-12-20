@@ -1,0 +1,59 @@
+{
+  "rule": "a question is flagged when 12 consecutive lower-case words of its text also occur in a corpus chunk",
+  "words": 12,
+  "corpus": {
+    "textbooks": "6c6c5fb2b3eccd3acaf07a2b1b23eb990fbef9e433aa54789d3c4d2984578649",
+    "cpg": "d26d4c6526aef0749eb9ce827c2e36192ce43e9e79b95f128e9f66145c73b07a",
+    "pubmed": "ed0ed3f8c05dc2317e690db01886cbf7e5cc49bbc4344fc9685c0ce3cf1d65f2",
+    "pmc": "44d43be0d663aec8b59a08203386620c0d83b95f1e9dea285e16853310822950"
+  },
+  "question_files": {
+    "train": "af4af324498f2851fba656928a74f37b90aa9decacc70fd239e0ce459e76b0e9",
+    "validation": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "test": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2"
+  },
+  "splits": {
+    "train": {
+      "questions": 10178,
+      "shorter_than_12_words": 3,
+      "with_a_shared_run": 0,
+      "with_half_of_their_runs_shared": 0,
+      "by_source": {
+        "textbooks": 0,
+        "cpg": 0,
+        "pubmed": 0,
+        "pmc": 0
+      },
+      "first_ids_with_a_shared_run": [],
+      "first_ids_with_half_shared": []
+    },
+    "validation": {
+      "questions": 1272,
+      "shorter_than_12_words": 0,
+      "with_a_shared_run": 0,
+      "with_half_of_their_runs_shared": 0,
+      "by_source": {
+        "textbooks": 0,
+        "cpg": 0,
+        "pubmed": 0,
+        "pmc": 0
+      },
+      "first_ids_with_a_shared_run": [],
+      "first_ids_with_half_shared": []
+    },
+    "test": {
+      "questions": 1273,
+      "shorter_than_12_words": 1,
+      "with_a_shared_run": 0,
+      "with_half_of_their_runs_shared": 0,
+      "by_source": {
+        "textbooks": 0,
+        "cpg": 0,
+        "pubmed": 0,
+        "pmc": 0
+      },
+      "first_ids_with_a_shared_run": [],
+      "first_ids_with_half_shared": []
+    }
+  }
+}
