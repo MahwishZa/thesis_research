@@ -1,0 +1,37 @@
+{
+  "settings": {
+    "system": "standard",
+    "dataset": "medqa",
+    "split": "test",
+    "questions": "data/processed/evaluation/medqa/test.jsonl",
+    "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+    "model": "llama-3.1-8b-instruct",
+    "model_settings": {
+      "id": "meta-llama/llama-3.1-8b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "deepinfra/fp8"
+      ]
+    },
+    "prompt": "letter_text_rag_v2",
+    "prompt_sha256": "bb6137bdcd452fc22789f059f8c8c1e2ff463a7207435c673f9093e6386186c2",
+    "retrieval": {
+      "method": "medcpt.opt",
+      "k": 32,
+      "hits_sha256": "24837904fe01f4d54d4ec9a764d095b0880ad008ba526e81499a2457befec914",
+      "index_files": {
+        "embeddings.npy": "b725a535f8ff11e846c9624837e64ae188a72e5f5d875a465d0ced3062656a75",
+        "ids.txt": "c62b089fe2f4736d290084d4ce6c0626ce5e9fef77559d740d89671f385237e6"
+      }
+    },
+    "answer": "text"
+  },
+  "status": "complete",
+  "answered": 1273,
+  "of": 1273,
+  "config_sha256": "9437076fca309474cf9e9b0d4fd067417a97ea36f97b9815b1f89a4171b3c92f",
+  "code_commit": "21bc5e870c87c2dd5384840fe56ad189879c7de5",
+  "answer_rule_at_run": "standard"
+}
