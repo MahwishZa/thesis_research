@@ -1,0 +1,45 @@
+{
+  "run": {
+    "system": "no_retrieval",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/evaluation/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "llama-3.1-8b-instruct",
+    "model_settings": {
+      "id": "meta-llama/llama-3.1-8b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "deepinfra/fp8"
+      ]
+    },
+    "prompt": "letter_text_v1",
+    "prompt_sha256": "88b9b0f620a7ab39c9fbcda01dfa1f4c43a9ced7d98d5ff29f278b48c5aacded",
+    "answer": "text"
+  },
+  "status": "complete",
+  "partial_run": false,
+  "answer_rule": "standard",
+  "questions": 1272,
+  "answered": 1272,
+  "correct": 837,
+  "accuracy": 0.658019,
+  "accuracy_95ci_wilson": [
+    0.631509,
+    0.683577
+  ],
+  "readable_answers": 1258,
+  "invalid_answers": 14,
+  "refusals": 0,
+  "truncated": 13,
+  "passages_per_question": null,
+  "questions_without_passages": null,
+  "tokens_in": 355910,
+  "tokens_out": 597006,
+  "mean_seconds": 4.55,
+  "median_tokens": 726.0,
+  "mean_tokens": 749.1,
+  "median_seconds": 4.15
+}
