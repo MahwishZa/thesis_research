@@ -2,7 +2,7 @@
 fingerprint, the test lock, the experiment record, `run` (which asks every question not yet answered and saves each answer as it arrives, so a
 stopped run resumes where it stopped and never asks a saved question again) and `rag_main`, the command line of every retrieval system.
 
-Evaluation protocol (approved by the researcher, 2026-12-03): every choice is made on the validation split; the test split is locked. A test run
+Evaluation protocol: every choice is made on the validation split; the test split is locked. A test run
 needs its exact configuration fingerprint (config_sha256 of its settings, shown by --dry-run) listed in results/protocol.json, and a
 completed test run is never run again (a stopped one resumes). Every run, complete or stopped, is appended to results/experiments.jsonl, so every
 result can be reported, not only the good ones.
@@ -39,9 +39,9 @@ PROTOCOL = "protocol.json"          # results/protocol.json: the written plan of
 # no finished run is mixed up with a run made with other words.
 # Without passages: the chain-of-thought prompt of the base paper (RAG², Sohn et al., NAACL 2025, Section 3.3, after Kim et al. 2024) word for word, with the
 # question and its options in place of [initial_query]. The paper gives no answer format, so one line is added at the end that asks for a last line
-# "Answer: <letter>. <the text of that option>" (the researcher, 2026-12-19). The letter decides the score; the written text is only a check that the letter and
+# "Answer: <letter>. <the text of that option>" . The letter decides the score; the written text is only a check that the letter and
 # the words agree.
-# With passages (the researcher's design, 2026-12-04; the base paper gives no RAG prompt ◻): the same prompt with one block before "Here is the question:" that
+# With passages (the base paper gives no RAG prompt): the same prompt with one block before "Here is the question:" that
 # lists the passages as [1], [2], ... best first. Every retrieval system uses it, so only the passages differ. A question left with no passage (a score
 # cut-off removed every one) gets the prompt without passages.
 PAPER_PROMPT = ("The following are multiple choice questions about medical knowledge. Solve them in a step-by-step fashion, "
@@ -385,10 +385,10 @@ def rag_main(argv, system, command, description, method_help, default_method, ch
     ap.add_argument("--k", type=int, default=default_k, help=f"passages per question (default {default_k})")
     if allow_min_score:
         ap.add_argument("--min-score", type=float, help="keep, of the k best passages, those whose raw cross-encoder score is at least this value (the absolute cut-off: a question whose "
-                        "passages are all weak keeps none and is answered as with no retrieval); choose it from the score percentiles that `retrieve` logs; the run folder is named ..._min<value>_k<k>")
+                        "passages are all weak keeps none and is answered as with no retrieval); choose it from the score percentiles that `retrieve` logs; the run folder is named <system>-cutoff-<value>/<k>-passages")
     if allow_control:
         ap.add_argument("--control", action="store_true", help="the random-passage control: each question gets the passages found for another question (same k); the run folder is "
-                        "named <model>_control_k<k>. It shows whether a gain comes from relevant passages or only from a longer prompt")
+                        "named random-passages/<k>-passages. It shows whether a gain comes from relevant passages or only from a longer prompt")
     a = ap.parse_args(argv)
     control = getattr(a, "control", False)
     min_score = getattr(a, "min_score", None)

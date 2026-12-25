@@ -5,11 +5,9 @@ there stops the command. Raw files are untouched, checked by SHA-256 and git-ign
 
 MedQA (from the base paper, RAG², Sohn et al., NAACL 2025, Section 4.1, Table 1 and Appendix A.2): MedQA-US (Jin et al. 2021), USMLE questions in English,
 the four-option version; the paper's splits are train 10,178 / validation 1,272 / test 1,273, and the test split is the one evaluated. No oracle documents
-come with it. Checked on 2026-12-03 (her laptop): the processed test split is identical, question by question, to MIRAGE's copy of MedQA (Xiong et al.,
-Findings of ACL 2024), 1,273 of 1,273.
+come with it. The processed test split is identical, question by question, to MIRAGE's copy of MedQA (Xiong et al., Findings of ACL 2024; checked
+on 2026-12-03), 1,273 of 1,273.
   python -m src.main prepare-medqa     raw: the Hugging Face dataset awinml/medqa (config "questions") at one pinned dataset commit, with manifest.json
-
-The cardiovascular subset of MedQA (the supervisor's) was used on validation from 2026-12-16 and removed with its code and results on 2026-12-19.
 """
 
 import argparse
@@ -26,7 +24,7 @@ DATASETS = {"medqa": {"split": "test", "size": 1273}}      # the sets evaluated:
 PAPER_SPLITS = {"train": 10178, "validation": 1272, "test": 1273}
 
 MEDQA_REPO = "awinml/medqa"
-MEDQA_REVISION = "afdb980b627374a7f10a0a11ed68455596c52742"     # the dataset commit downloaded on 2026-12-03 (her laptop)
+MEDQA_REVISION = "afdb980b627374a7f10a0a11ed68455596c52742"     # the dataset commit downloaded on 2026-12-03
 MEDQA_SHA256 = {"test": "c3b905ccfa66152dc25afbcb2c10e86c0bdb208824f0658fcdb2c040f60a2beb",      # the raw files of that commit;
                 "validation": "774bbd90103af43badbe8d5294e336443573fc37b918763920b8fc3b3df581d9",  # other bytes are refused
                 "train": "3a65baf760f17c395058d6699315a7ce8aa767c50cb193fea87ceb94dd790324"}

@@ -210,25 +210,31 @@ def fetch(url, path, resume=False, log=None):
     retrying(attempt, log=log)
 
 
+def check_pin(path, pin):
+    """Deletes a downloaded file whose SHA-256 is not the pinned one and stops, so that the next try starts with a clean download."""
+    if pin and (found := file_sha256(path)) != pin:
+        os.unlink(path)
+        raise SystemExit(f"{path}: SHA-256 {found[:12]}..., pinned {pin[:12]}...: the download was deleted and nothing was written")
+
+
 def url_download(folder, url, pin, refresh, log):
     """The local path of the file at `url`, kept untouched in `folder` and listed in its manifest.json (url, SHA-256, size, date).
-    A file already there is used when its SHA-256 matches the manifest; otherwise (or with refresh) it is downloaded (resumable).
-    A pinned SHA-256 (`pin`) is enforced: other bytes stop the command."""
+    A file already there is used when its SHA-256 matches the manifest and the pin; otherwise (or with refresh) it is downloaded (resumable).
+    A pinned SHA-256 (`pin`) is enforced: a download with other bytes is deleted and stops the command."""
     name = url.rsplit("/", 1)[-1]
     path, manifest_path = os.path.join(folder, name), os.path.join(folder, "manifest.json")
     manifest = {"files": {}}
     if os.path.isfile(manifest_path):
         manifest = read_json(manifest_path)
     entry = manifest["files"].get(name)
-    if refresh or not (entry and entry.get("url") == url and os.path.isfile(path) and file_sha256(path) == entry["sha256"]):
+    if refresh or not (entry and entry.get("url") == url and entry["sha256"] == (pin or entry["sha256"]) and os.path.isfile(path) and file_sha256(path) == entry["sha256"]):
         log.info(f"downloading {url}")
         fetch(url, path, resume=True, log=log)
+        check_pin(path, pin)
         entry = {"url": url, "sha256": file_sha256(path), "bytes": os.path.getsize(path),
                  "downloaded": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
         manifest["files"][name] = entry
         write_json(manifest_path, manifest)
-    if pin and entry["sha256"] != pin:
-        raise SystemExit(f"{path}: SHA-256 {entry['sha256'][:12]}..., pinned {pin[:12]}...: nothing was written")
     return path, entry
 
 
@@ -250,16 +256,16 @@ def http_json(url):
 def hf_download(folder, repo, config, revision, pick, keys, pins, refresh, log):
     """({key: local path}, manifest) of files of a Hugging Face dataset, kept untouched in `folder` with a manifest.json (the
     dataset commit and each file's SHA-256). Files already there are used when the manifest matches them and the revision asked
-    for; otherwise (or with refresh) they are downloaded at one commit. `pick(names, commit)` chooses {key: path in the dataset}
-    from the dataset's file list. `pins` ({key: SHA-256}) are enforced: other bytes stop the command."""
+    for; otherwise (or with refresh) they are downloaded at one commit (resumable). `pick(names, commit)` chooses {key: path in the dataset}
+    from the dataset's file list. `pins` ({key: SHA-256}) are enforced: a download with other bytes is deleted and stops the command."""
     manifest_path = os.path.join(folder, "manifest.json")
     local = lambda name: os.path.join(folder, *name.split("/"))      # noqa: E731
     manifest = None
     if os.path.isfile(manifest_path) and not refresh:
         manifest = read_json(manifest_path)
         files = manifest.get("files", {})
-        intact = set(files) == set(keys) and all(os.path.isfile(local(f["path"])) and file_sha256(local(f["path"])) == f["sha256"]
-                                                 for f in files.values())
+        intact = set(files) == set(keys) and all(os.path.isfile(local(f["path"])) and file_sha256(local(f["path"])) == f["sha256"] == pins.get(key, f["sha256"])
+                                                 for key, f in files.items())
         if not intact or manifest.get("repo") != repo or (revision and revision != manifest.get("revision")):
             manifest = None
     if manifest is None:
@@ -269,12 +275,10 @@ def hf_download(folder, repo, config, revision, pick, keys, pins, refresh, log):
                     "downloaded": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "files": {}}
         for key, name in pick([s["rfilename"] for s in info.get("siblings", [])], commit).items():
             log.info(f"downloading {name} of {repo} at {commit[:12]}")
-            fetch(f"{HF}/datasets/{repo}/resolve/{commit}/{name}", local(name), log=log)
+            fetch(f"{HF}/datasets/{repo}/resolve/{commit}/{name}", local(name), resume=True, log=log)
+            check_pin(local(name), pins.get(key))
             manifest["files"][key] = {"path": name, "sha256": file_sha256(local(name)), "bytes": os.path.getsize(local(name))}
         write_json(manifest_path, manifest)
-    for key, f in manifest["files"].items():
-        if pins.get(key) and f["sha256"] != pins[key]:
-            raise SystemExit(f"{repo} {key}: SHA-256 {f['sha256'][:12]}..., pinned {pins[key][:12]}...: nothing was written")
     return {key: local(f["path"]) for key, f in manifest["files"].items()}, manifest
 
 

@@ -1,0 +1,98 @@
+{
+  "systems": [
+    "No retrieval",
+    "Standard RAG (k = 16)",
+    "Proposed RAG (k = 16)"
+  ],
+  "pairs": {
+    "Standard RAG (k = 16) vs No retrieval": {
+      "n": 1273,
+      "accuracy": 0.7973291437549097,
+      "reference_accuracy": 0.8043990573448547,
+      "difference": -0.0070699135899450205,
+      "cohens_h": -0.017704156618629785,
+      "mcnemar_p": 0.5607400079004063,
+      "fixed": 90,
+      "broken": 99,
+      "help_rate": [
+        0.3614457831325301,
+        [
+          0.304297,
+          0.422805
+        ]
+      ],
+      "harm_rate": [
+        0.0966796875,
+        [
+          0.080058,
+          0.116316
+        ]
+      ],
+      "holm_p": 0.5607400079004063
+    },
+    "Proposed RAG (k = 16) vs No retrieval": {
+      "n": 1273,
+      "accuracy": 0.845247446975648,
+      "reference_accuracy": 0.8043990573448547,
+      "difference": 0.04084838963079329,
+      "cohens_h": 0.1076282993799631,
+      "mcnemar_p": 4.28140790784601e-05,
+      "fixed": 105,
+      "broken": 53,
+      "help_rate": [
+        0.42168674698795183,
+        [
+          0.361995,
+          0.483758
+        ]
+      ],
+      "harm_rate": [
+        0.0517578125,
+        [
+          0.039786,
+          0.06708
+        ]
+      ],
+      "holm_p": 8.56281581569202e-05
+    },
+    "Proposed RAG (k = 16) vs Standard RAG (k = 16)": {
+      "n": 1273,
+      "accuracy": 0.845247446975648,
+      "reference_accuracy": 0.7973291437549097,
+      "difference": 0.04791830322073831,
+      "cohens_h": 0.12533245599859288,
+      "mcnemar_p": 9.656659906748226e-06,
+      "fixed": 124,
+      "broken": 63,
+      "help_rate": [
+        0.4806201550387597,
+        [
+          0.420388,
+          0.541421
+        ]
+      ],
+      "harm_rate": [
+        0.06206896551724138,
+        [
+          0.048813,
+          0.078627
+        ]
+      ],
+      "holm_p": 2.8969979720244676e-05
+    }
+  },
+  "cost": {
+    "No retrieval": {
+      "dollars": 0.12408546000000001,
+      "extra_calls_dollars": 0.0
+    },
+    "Standard RAG (k = 16)": {
+      "dollars": 0.3361111,
+      "extra_calls_dollars": 0.0
+    },
+    "Proposed RAG (k = 16)": {
+      "dollars": 0.45163598000000005,
+      "extra_calls_dollars": 0.12408546000000001
+    }
+  }
+}

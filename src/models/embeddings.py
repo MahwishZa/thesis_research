@@ -23,8 +23,8 @@ MEDCPT = {"article": "ncbi/MedCPT-Article-Encoder", "query": "ncbi/MedCPT-Query-
 REVISION = {"article": "d05a736da4bb84ee4057b7f7999485be6ed85465", "query": "d83a36cc6b8e3a5c5e9d9d6ba156808c1643dcbc",
             "cross": "71caf65d4927987813984f54c284405a13fcca49"}
 # the model commits: "article" is the one the committed index was built with (data/processed/index/report.json, a test keeps them equal), so a rebuild
-# uses the same weights; "query" and "cross" are the ones her searches were made with (read from Mistral's medcpt.baseline validation search on her
-# laptop, 2026-12-14), so every later search uses the same weights
+# uses the same weights; "query" and "cross" are the ones the saved searches were made with, so every later
+# search uses the same weights
 
 
 def model_precision(kind, device):
@@ -95,11 +95,11 @@ class MedCPT:
 
 BGE = {"repo": "BAAI/bge-small-en-v1.5", "dim": 384, "max_tokens": 512,
        "query_instruction": "Represent this sentence for searching relevant passages: "}
-BGE_REVISION = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"   # the commit her laptop downloaded on 2026-12-16 (first use), so the weights cannot change
+BGE_REVISION = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"   # the commit of the first use, so the weights cannot change
 
 
 class BGESmall:
-    """BGE-small-en-v1.5 (BAAI), the general-purpose encoder of the supervisor's hybrid retrieval (Aziz et al., Engineering Reports 2026, Section
+    """BGE-small-en-v1.5 (BAAI), the general-purpose encoder of the hybrid retrieval of Aziz et al. (Engineering Reports 2026, Section
     3.2): 384 numbers per text, the [CLS] vector of the last layer (its model card), cut at 512 tokens. A query gets the instruction the model card
     recommends for short-query-to-passage search; a passage is its text alone. Same interface as MedCPT: encode(items) returns little-endian bytes,
     float16 for passages (the index) and float32 for queries. Every vector is scaled to length 1, so the inner product a search uses is the cosine."""

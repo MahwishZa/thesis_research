@@ -17,12 +17,14 @@ Results (free; a run is named <model>/<system>/<passages>, e.g. llama/proposed/3
   evaluate       accuracy with its 95% interval and the checks of each run (report.json), with median tokens and seconds
   compare        paired comparisons of runs on the same questions (McNemar, Holm)
   evidence-check the passages a run was given as a ranked list: Hit@1/3/5, MRR, MAP, NDCG (free)
-  answer-similarity the supervisor's cosine similarity of the reply to the right option, with the Wilcoxon test (free)
+  answer-similarity the cosine similarity (Aziz et al. 2026) of the reply to the right option, with the Wilcoxon test (free)
   measures       does retrieval help or hurt? effect size, McNemar with Holm, answers fixed and broken, cost per correct answer (free; fixed rules, no judge model)
   show-answer    a question with each run's answer, the end of its explanation and the passages it was given (free; for the examples of the write-up)
   models         price and availability of the answering models on OpenRouter (free)"""
 import importlib
 import sys
+
+from src.utils import NETWORK_ERRORS
 
 COMMANDS = {"prepare-medqa": ("src.data.preprocessing", "prepare_medqa_main"),
             "build-corpus": ("src.retrieval.corpus", "build_corpus_main"), "build-index": ("src.retrieval.indexer", "build_index_main"),
@@ -58,6 +60,9 @@ def main(argv=None):
     except KeyboardInterrupt:
         print("\nstopped. What was finished is saved: run the same command again to continue.", file=sys.stderr)
         return 130
+    except NETWORK_ERRORS as e:
+        print(f"\nstopped: a server could not be reached or refused the request ({e}). What was finished is saved: run the same command again to continue.", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

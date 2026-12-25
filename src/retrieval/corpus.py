@@ -1,21 +1,20 @@
 """The retrieval corpus, built one source at a time. The base paper (RAG², Sohn et al., NAACL 2025) retrieves from four sources,
 in equal numbers ("balanced retrieval"): medical textbooks, clinical practice guidelines (CPG), PubMed abstracts and PMC full
 texts. The paper's full corpus (116.7 M chunks, 564 GB with its index) does not fit a laptop, so each source is built here in a
-stated, reproducible scope, and every source is cut with RECURSIVE chunking (researcher, 2026-12-19). Recursive chunking: a text is cut at its line breaks (paragraphs), a paragraph that is too long at its sentence ends, a
+stated, reproducible scope, and every source is cut with recursive chunking. Recursive chunking: a text is cut at its line breaks (paragraphs), a paragraph that is too long at its sentence ends, a
 sentence that is too long at 128 words; the pieces that follow each other are packed into chunks of at most 128 words, so a chunk never
 starts or ends in the middle of a sentence (except a sentence longer than 128 words) and neighbouring chunks share nothing. The library
-is cleaned and decontaminated after every build (researcher, 2026-12-19: better quality, no leakage): a chunk under 20 words or mostly not letters (a table) is
+is cleaned and decontaminated after every build: a chunk under 20 words or mostly not letters (a table) is
 dropped, PubMed retractions and errata are skipped, and every chunk that shares a run of 10 words with a question of the train, validation or test split is dropped
 (`--skip-decontamination` only for tests); the report counts what was dropped and why, and `check-leakage` then finds no shared run of 12 words. The library
-is grown to at least 3% of the paper's 116.7 million chunks (3.5 million chunks; researcher, 2026-12-19): the log of every build prints the
+is grown to at least 3% of the paper's 116.7 million chunks (3.5 million chunks): the log of every build prints the
 size of the library so far.
 
   --source textbooks  the 18 textbooks of MedQA (Jin et al. 2021; the same book files as the paper's Textbook_128) from the
                       Hugging Face dataset awinml/medqa, config "corpus", at the pinned dataset commit, cut recursively
   --source cpg        clinical practice guidelines: the open collection of full-text guidelines of the Meditron project (Hugging Face dataset
                       epfl-llm/guidelines, open_guidelines.jsonl: WHO, CDC, NICE and other bodies; the licence differs by body, the raw file stays out of
-                      Git), cut recursively. It replaced (researcher, 2026-12-19) the base paper's CPG_128 chunks from Self-BioRAG, which are only
-                      overlapping windows cut in the middle of sentences (76.6% start in lower case, 89.9% do not end with punctuation) and cannot be cut again
+                      Git), cut recursively, at the pinned dataset commit
   --source pubmed     a sample of NCBI's official PubMed baseline: the 20 files of the first build, spread evenly over the whole 2026
                       baseline, and more files spread evenly between them (--pubmed-files files in all, default 45; a larger sample keeps the files of a smaller one), MD5-checked;
                       "Title. Abstract" of every citation that has an abstract, cut recursively, with PMID, journal, year, MeSH headings and publication types
@@ -58,12 +57,12 @@ from src.utils import clean_text, file_digest, file_sha256, get_logger, read_jso
 
 
 MAX_WORDS = 128
-PAPER_CHUNKS, TARGET_SHARE = 116_700_000, 0.03     # the paper's library (Sohn et al. 2025) and the size asked for on 2026-12-19
+PAPER_CHUNKS, TARGET_SHARE = 116_700_000, 0.03     # the paper's library (Sohn et al. 2025) and the target share of it
 PUBMED_FIRST_FILES = 20                 # the files of the first build (2026-12-07): the larger samples keep them
 TEXTBOOKS_FILE = "corpus/train.jsonl"
-TEXTBOOKS_SHA256 = {"textbooks": "d2821c564fb0fb514b594b1f25c9893d1113cb43c3ed5cc0e168982a8a529c8f"}   # her download of 2026-12-03
+TEXTBOOKS_SHA256 = {"textbooks": "d2821c564fb0fb514b594b1f25c9893d1113cb43c3ed5cc0e168982a8a529c8f"}   # the file of the committed corpus report
 PUBMED_BASELINE = "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/"
-PUBMED_PREFIX, PUBMED_LAST = "pubmed26n", 1334           # the 2026 baseline: pubmed26n0001 ... pubmed26n1334 (her listing, 2026-12-03)
+PUBMED_PREFIX, PUBMED_LAST = "pubmed26n", 1334           # the 2026 baseline: pubmed26n0001 ... pubmed26n1334 (listing of 2026-12-03)
 RULES = [
     "text: cleaned like the questions (Unicode NFC, invisible characters removed, whitespace collapsed; no rewording)",
     f"chunks: recursive chunking: lines (paragraphs), then sentence ends, then {MAX_WORDS} words, packed in order into chunks of at most {MAX_WORDS} words; "
@@ -178,6 +177,8 @@ def build_textbooks(a, log):
 
 
 GUIDELINES_REPO, GUIDELINES_FILE, GUIDELINES_MIN_WORDS = "epfl-llm/guidelines", "open_guidelines.jsonl", 50
+GUIDELINES_REVISION = "a8f0269471088e4c8aafe2319f30c14b2fad82bc"          # the dataset commit and the file of the committed corpus report
+GUIDELINES_SHA256 = {"guidelines": "02d6e8627db516ab4b577d8d03480b65a7fda87cd69e5659815058499757be54"}
 
 
 def pick_guidelines(names, revision):
@@ -197,7 +198,7 @@ def strip_heading_marks(text):
 def build_cpg(a, log):
     """The guidelines of epfl-llm/guidelines (one JSON object per line: id, source, title, clean_text, raw_text, url, overview), cut recursively; documents under
     GUIDELINES_MIN_WORDS words and documents that are not English are skipped and counted. The fields found are written to the report."""
-    paths, manifest = utils.hf_download(os.path.join(a.data, "raw", "cpg"), GUIDELINES_REPO, None, None, pick_guidelines, ["guidelines"], {}, a.refresh, log)
+    paths, manifest = utils.hf_download(os.path.join(a.data, "raw", "cpg"), GUIDELINES_REPO, None, GUIDELINES_REVISION, pick_guidelines, ["guidelines"], GUIDELINES_SHA256, a.refresh, log)
     chunks, counts, per_origin, fields = Chunks("cpg"), Counter(), Counter(), None
     with open(paths["guidelines"], encoding="utf-8") as f:
         for number, line in enumerate(f):
@@ -275,13 +276,20 @@ NOTICE_TYPES = {"retraction of publication", "retracted publication", "published
 NOTICE_TITLE = re.compile(r"(?i)^\W*(retraction|retracted|erratum|errata|correction|corrigendum|withdrawn|expression of concern)\b")
 
 
+def recorded_pubmed_files(data):
+    """{file name: its SHA-256, MD5 ...} of the committed corpus report. NCBI replaces the baseline every year, so these files must be usable, and checked, without its server."""
+    path = os.path.join(data, "processed", "corpus", "report.json")
+    return read_json(path).get("pubmed", {}).get("source", {}).get("files", {}) if os.path.isfile(path) else {}
+
+
 def build_pubmed(a, log):
     names = [f"{PUBMED_PREFIX}{n:04d}.xml.gz" for n in pubmed_file_numbers(PUBMED_LAST, a.pubmed_files)]
     folder, chunks, files, counts = os.path.join(a.data, "raw", "pubmed"), Chunks("pubmed"), {}, Counter()
-    languages, years, seen = Counter(), Counter(), set()
+    languages, years, seen, recorded = Counter(), Counter(), set(), recorded_pubmed_files(a.data)
     for name in names:
-        path, entry = utils.url_download(folder, PUBMED_BASELINE + name, None, a.refresh, log)
-        expected = re.search(r"[0-9a-f]{32}", utils.http_text(PUBMED_BASELINE + name + ".md5")).group(0)
+        known = recorded.get(name, {})
+        path, entry = utils.url_download(folder, PUBMED_BASELINE + name, known.get("sha256"), a.refresh, log)
+        expected = known.get("md5") or re.search(r"[0-9a-f]{32}", utils.http_text(PUBMED_BASELINE + name + ".md5")).group(0)
         if file_digest(path, "md5") != expected:
             raise SystemExit(f"{name}: its MD5 differs from NCBI's {name}.md5; delete it and run again")
         files[name] = {**entry, "md5": expected}
@@ -359,7 +367,12 @@ def pmc_article(key):
     digest = re.search(r"md5=([0-9a-f]{32})", meta.get("text_url") or "")
     if not digest:
         return None, "no_text_file"
-    data = utils.http_bytes(f"{PMC_BUCKET}{key}/{key}.txt")
+    try:
+        data = utils.http_bytes(f"{PMC_BUCKET}{key}/{key}.txt")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None, "no_text_file"
+        raise
     if hashlib.md5(data).hexdigest() != digest.group(1):
         raise SystemExit(f"{key}: the text file differs from the MD5 in its JSON (the bucket changed while downloading?); run again")
     try:

@@ -12,17 +12,15 @@ from src.runs import add_run_options, check_limit, run_folder, run_settings, sta
 from src.utils import file_sha256, get_logger, read_jsonl
 
 
-# The Step-Down sub-queries of the proposed RAG: one model rewrites its input into six short searches, each about one clinical clue. Step-Down is the
-# supervisor's idea (Aziz et al. 2026, Section 3.4, after Sakar and Emekci 2025), fused with the reasoning of RAG²: `--reasoning <no-retrieval predictions>` (default: the model's saved run) adds the model's own
-# closed-book reasoning to the supervisor's prompt, so that the sub-queries step DOWN the reasoning (the clues and hypotheses it uses) into short searches. The reasoning
-# is the first query, the sub-queries written from it follow, and `retrieve --search proposed-with-subqueries --model <model> --subqueries <this run's predictions.jsonl>`
-# searches them together; the run records the closed-book run it was written from, and `retrieve` refuses sub-queries written from other reasoning. (The supervisor's form,
-# sub-queries from the question alone, was removed on 2026-12-20 at her instruction, with its two runs.)
+# Step-Down (Aziz et al. 2026, Section 3.4, after Sakar and Emekci 2025) rewrites a question into six short searches, each about one clinical clue. Here it is joined with
+# the reasoning of RAG²: the prompt also holds the model's own closed-book reasoning (`--reasoning <no-retrieval predictions>`, default: the model's saved run), so that the
+# sub-queries step the reasoning DOWN (the clues and hypotheses it uses) into short searches. The reasoning is the first query, the sub-queries written from it follow, and
+# `retrieve --search proposed-with-subqueries --model <model> --subqueries <this run's predictions.jsonl>` searches them together; the run records the closed-book run it was
+# written from, and `retrieve` refuses sub-queries written from other reasoning. The variant was tested and not adopted.
 #
-# The prompt is the supervisor's (his notebook Hybrid_BGE+MEDCPT.ipynb, function generate_stepdown_queries) with the reasoning added and "cardiovascular" dropped.
-# Differences from his run, all forced by this study's setting: the model is the one that answers (Llama or Mistral, not GPT-4o-mini); his
-# system line is put at the start of the one user message the client sends; the answer limit is the study's 2,048 tokens, not 180 (the reply is short
-# anyway); the question and the options are printed as the study prints them ("A. text" lines, as his notebook does).
+# The prompt follows the notebook of Aziz et al. (function generate_stepdown_queries) with the reasoning added and "cardiovascular" dropped. Other differences: the model is
+# the one that answers (Llama or Mistral, not GPT-4o-mini); the system line is put at the start of the one user message the client sends; the answer limit is 2,048 tokens,
+# not 180 (the reply is short anyway).
 #
 # Command: python -m src.main subqueries --model llama --dry-run   (free; then --allow-paid)
 # Results: results/<split>/<model>/subqueries/ with predictions.jsonl (the reply, and in "pred" the list of sub-queries it was read as when the

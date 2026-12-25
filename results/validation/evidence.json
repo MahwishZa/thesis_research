@@ -1,0 +1,83 @@
+{
+  "results/validation/llama/random-passages/32-passages": {
+    "checked": 788,
+    "hit@1": 0.0,
+    "hit@3": 0.001269,
+    "hit@5": 0.002538,
+    "reciprocal_rank": 0.001862,
+    "average_precision": 0.00183,
+    "ndcg": 0.005153
+  },
+  "results/validation/llama/standard/32-passages": {
+    "checked": 788,
+    "hit@1": 0.06599,
+    "hit@3": 0.148477,
+    "hit@5": 0.200508,
+    "reciprocal_rank": 0.130585,
+    "average_precision": 0.094297,
+    "ndcg": 0.181182
+  },
+  "results/validation/llama/proposed-without-reasoning/32-passages": {
+    "checked": 788,
+    "hit@1": 0.176396,
+    "hit@3": 0.323604,
+    "hit@5": 0.380711,
+    "reciprocal_rank": 0.272366,
+    "average_precision": 0.201948,
+    "ndcg": 0.327552
+  },
+  "results/validation/llama/reasoning-query/32-passages": {
+    "checked": 788,
+    "hit@1": 0.139594,
+    "hit@3": 0.267766,
+    "hit@5": 0.331218,
+    "reciprocal_rank": 0.22703,
+    "average_precision": 0.160286,
+    "ndcg": 0.282905
+  },
+  "results/validation/llama/proposed-without-fusion/32-passages": {
+    "checked": 788,
+    "hit@1": 0.208122,
+    "hit@3": 0.329949,
+    "hit@5": 0.413706,
+    "reciprocal_rank": 0.294553,
+    "average_precision": 0.217877,
+    "ndcg": 0.343819
+  },
+  "results/validation/llama/proposed/32-passages": {
+    "checked": 788,
+    "hit@1": 0.208122,
+    "hit@3": 0.332487,
+    "hit@5": 0.412437,
+    "reciprocal_rank": 0.299921,
+    "average_precision": 0.224861,
+    "ndcg": 0.357963
+  },
+  "results/validation/mistral/reasoning-query/32-passages": {
+    "checked": 788,
+    "hit@1": 0.156091,
+    "hit@3": 0.309645,
+    "hit@5": 0.373096,
+    "reciprocal_rank": 0.255754,
+    "average_precision": 0.188372,
+    "ndcg": 0.319796
+  },
+  "results/validation/mistral/proposed-without-fusion/32-passages": {
+    "checked": 788,
+    "hit@1": 0.199239,
+    "hit@3": 0.345178,
+    "hit@5": 0.40736,
+    "reciprocal_rank": 0.298956,
+    "average_precision": 0.224488,
+    "ndcg": 0.360835
+  },
+  "results/validation/mistral/proposed/32-passages": {
+    "checked": 788,
+    "hit@1": 0.195431,
+    "hit@3": 0.359137,
+    "hit@5": 0.416244,
+    "reciprocal_rank": 0.298544,
+    "average_precision": 0.224507,
+    "ndcg": 0.362647
+  }
+}

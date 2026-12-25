@@ -1,0 +1,344 @@
+{
+  "status": "The one protocol of the study. 'shared' holds what both splits use; 'validation' the rules written before the choices were made; 'test' the plan of the final run and the lock: only a configuration listed in test.runs may be run on the test split, once.",
+  "shared": {
+    "research_questions": [
+      "RQ1: How does the proposed system perform on the predefined evaluation metrics for retrieval and generation?",
+      "RQ2: To what extent does it improve on relevant baselines (no retrieval, standard RAG) and existing work, and which components account for the improvement?"
+    ],
+    "objectives": [
+      "O1: To implement and validate the proposed system using predefined evaluation metrics for retrieval and generation performance.",
+      "O2: To determine the extent to which the proposed system improves retrieval and generation performance compared with relevant models and existing work."
+    ],
+    "levels": {
+      "no_retrieval": "the model answers from its own knowledge",
+      "standard": "standard RAG: the question and its four options are the search text (medcpt.opt), one pooled search, the top k passages go into the prompt (run at the same k as the proposed RAG: every system on the grid 1, 2, 4, 8, 16, 32)",
+      "proposed": "the proposed RAG (the hybrid design): the model's closed-book reasoning as the query, hybrid MedCPT + BGE-small search inside four balanced sources, MedCPT cross-encoder re-ranking, k passages; answers give the letter and the option's text. Design variants, tested and not adopted: the Step-Down merge (six sub-queries written from the reasoning) and score cut-offs on the re-ranker."
+    },
+    "base_paper": "RAG² (Sohn et al., NAACL 2025) is cited in the literature review; it is not a level of the study. Its retrieval steps (reasoning query, balanced search, re-ranking) are inherited by the proposed RAG and the proposed RAG does not claim to replicate it.",
+    "data": {
+      "evaluation_set": "MedQA-US, 4 options: train 10,178 (format checks only), validation 1,272 (every choice), test 1,273 (once, at the end)",
+      "leakage": "every library chunk that shares a run of 10 words with a question of any split is dropped (check-leakage must then find none)"
+    },
+    "models": {
+      "llama-3.1-8b-instruct": {
+        "role": "first model; development of every choice"
+      },
+      "mistral-small-3.2-24b-instruct": {
+        "role": "second model; a larger open model"
+      },
+      "gpt-4o-mini-2024-07-18": {
+        "role": "only if an extra model is needed (2026-12-20); no result of this study uses it"
+      }
+    },
+    "decoding": {
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "note": "the same for every model and every run"
+    },
+    "prompts": {
+      "no_retrieval": {
+        "name": "letter_text_v1",
+        "sha256": "88b9b0f620a7ab39c9fbcda01dfa1f4c43a9ced7d98d5ff29f278b48c5aacded",
+        "text": "the base paper's chain-of-thought prompt with the question and its options and one added line: the reply ends with 'Answer: <letter>. <the text of that option>'; the letter decides the score"
+      },
+      "passages": {
+        "name": "letter_text_rag_v2",
+        "sha256": "bb6137bdcd452fc22789f059f8c8c1e2ff463a7207435c673f9093e6386186c2",
+        "text": "the same prompt with a block of passages listed [1], [2], ... before the question"
+      }
+    },
+    "library": {
+      "sources": "18 MedQA textbooks, clinical practice guidelines (epfl-llm/guidelines), PubMed abstracts (45 baseline files spread over the 2026 baseline), PMC open-access full texts (about 29,000 article versions)",
+      "chunking": "recursive (lines, sentence ends, at most 128 words, no overlap)",
+      "cleaning": "chunks under 20 words or under 55% letters dropped; PubMed retractions and errata skipped; chunks that share 10 words with any question dropped",
+      "target_size": "at least 3% of the base paper's 116.7 million chunks (reached: see data/processed/corpus/report.json)"
+    },
+    "metrics": {
+      "primary": "accuracy of the option letter with its Wilson 95% interval",
+      "paired": "exact McNemar test with Holm correction; Cohen's h; answers fixed and broken with the help and harm rates",
+      "retrieval": "Hit@1/3/5, MRR, MAP and NDCG of the passages (evidence-check)",
+      "cost": "tokens, seconds, dollars per 1,000 questions and per 1,000 correct answers",
+      "answer": "the supervisor's measure: cosine similarity (BGE-small) of the model's whole reply to the right option's text, median and mean, Wilcoxon signed-rank test (answer-similarity); Jaccard and Jaro-Winkler left out, as in the supervisor's own interpretation",
+      "control": "the random-passage control: the standard RAG at k = 32 with the passages found for another question (standard --control), next to no retrieval and the standard RAG"
+    },
+    "budget": {
+      "openrouter_usd": "the researcher decides; every paid run is announced with its command, a dry run and a cost estimate (tokens x price, 1.5 margin)"
+    }
+  },
+  "validation": {
+    "written_plan_status": "WRITTEN PLAN of the study, updated on 2026-12-22 to the design chosen on validation. The plan of the final test run is in results/protocol.json (test).",
+    "design_choice_rule": "Fixed on 2026-12-22 before the runs at the other k: one design serves both readers, each reader keeps its own best k on validation (ties to the smaller k). The Step-Down merge (run at k = 1, 2, 4, 8, 16, 32) replaces the hybrid design only if its best-k accuracy, averaged over the two readers, is higher AND at least one reader's gain is significant (McNemar, Holm); otherwise the simpler hybrid design stays.",
+    "retrieval": {
+      "retriever": "MedCPT (article encoder, query encoder, cross-encoder) and BGE-small for the hybrid; exact inner-product search with a FAISS flat index (16-bit storage); --backend numpy is the reference",
+      "k_plan": "staged grid (her decision, 2026-12-20): the standard RAG and the final proposed design at every k of k_candidates for each reader; each other ladder rung at k = 8 and k = 32; the random-passage control at k = 32; best k per reader on validation (ties to the smaller k), the test split once at that k",
+      "k_candidates": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "choice": "k is chosen per model on validation, ties to the smaller; score cut-offs were run as design variants; the test split is run once at the frozen choice",
+      "merge": {
+        "query": "the reasoning of the closed-book run plus six sub-queries written by the same model from that reasoning (subqueries --rationales; the prompt of the supervisor with the reasoning added)",
+        "pool": "inside each source every query's fused list is taken in turn until k different chunks are collected: 4k candidates in all, the budget of every other design",
+        "rerank": "each candidate is scored by the cross-encoder against the query that found it (retrieve --rerank rationale gives the reasoning for every candidate, as in the base paper)",
+        "controls": "the rerank against the reasoning was planned as an ablation row and was not run (her instruction, 2026-12-20: only a few essential ones)",
+        "fusion": "fused lists are made at the depth of the search (32); a smaller k keeps the first k of that order"
+      },
+      "standard_search": {
+        "status": "written on 2026-12-23, before the search and the runs were made",
+        "query": "the question and its options, as the answer prompt shows them",
+        "why": "the reasoning query of the proposed RAG was written after the model saw the options; a standard RAG that searches with the question alone would have less information, and the gain of the reasoning could come from the options",
+        "replaces": "an earlier standard RAG that searched with the question alone; its runs were removed on 2026-12-23 at the researcher's decision, before any run of the new form was made",
+        "comparisons": [
+          "standard RAG minus no retrieval (six k)",
+          "reasoning query minus standard RAG (k = 8, 32)",
+          "proposed RAG minus standard RAG (six k)",
+          "standard RAG minus random-passage control and control minus no retrieval (k = 32)"
+        ],
+        "test": "exact McNemar, Holm inside each family and reader",
+        "reporting": "reported whatever the result; if the reasoning query is not significantly above the standard RAG, the text says so"
+      },
+      "ordinary_query_full_pipeline": {
+        "status": "written on 2026-12-24, before the search and the runs were made",
+        "name_in_commands": "proposed-without-reasoning (plain name added on 2026-12-24; recorded in the runs as hybrid.ordinary)",
+        "method": "hybrid.ordinary: the proposed RAG (balanced sources, fusion, re-ranking) with one change, the question and its options are the query of the search and of the re-ranking instead of the reasoning",
+        "why": "the reasoning query was compared with the ordinary query only in the simple search; this run fills the fourth cell of the comparison (ordinary or reasoning query, simple or full pipeline) and shows what the reasoning adds when everything else is the same",
+        "runs": "MedQA validation, k = 32, both readers; one k only, because the other three cells exist at k = 32",
+        "comparisons": [
+          "proposed RAG minus ordinary query with the full pipeline (k = 32)",
+          "ordinary query with the full pipeline minus standard RAG (k = 32)",
+          "ordinary query with the full pipeline minus no retrieval"
+        ],
+        "test": "exact McNemar, Holm over the three comparisons of each reader",
+        "role": "an ablation row; it is not a candidate for the proposed RAG and changes no setting of it",
+        "reporting": "reported whatever the result; if the proposed RAG is not significantly above it, the text says that the pipeline, and not only the reasoning query, may explain the gain"
+      }
+    },
+    "test_policy": "the test split is run once, after the design is frozen in results/protocol.json (test), with the configuration chosen on validation"
+  },
+  "test": {
+    "status": "PLAN OF THE FINAL TEST RUN, written on 2026-12-24, before any test question was answered with the present library and systems. Validation is finished; the researcher asked for the final run on this date.",
+    "rule": "the test split is run once per frozen configuration; a run whose config_sha256 is not listed here is refused (src/runs.py)",
+    "plan": {
+      "questions": "MedQA test split, 1,273 questions, all of them, once",
+      "systems": {
+        "no-retrieval": "the model alone",
+        "standard": "the standard RAG",
+        "proposed": "the proposed RAG",
+        "proposed-without-reasoning": "the proposed RAG searched and re-ranked with the question and its options: does the reasoning make the difference?",
+        "random-passages": "the standard RAG with the passages of another question: does any added text help?"
+      },
+      "passages": "Llama 32, Mistral 16: the best k of the proposed RAG on validation (ties to the smaller k). Every system with passages gets the same number",
+      "primary_measure": "accuracy of the option letter with its Wilson 95% interval; an unreadable answer counts as wrong",
+      "comparisons": {
+        "main": [
+          "proposed minus no-retrieval (primary)",
+          "proposed minus standard",
+          "standard minus no-retrieval"
+        ],
+        "reasoning": [
+          "proposed minus proposed-without-reasoning",
+          "proposed-without-reasoning minus standard",
+          "proposed-without-reasoning minus no-retrieval"
+        ],
+        "random_passages": [
+          "standard minus random-passages",
+          "random-passages minus no-retrieval"
+        ]
+      },
+      "test": "exact McNemar, two-sided, Holm inside each family of comparisons and each reader, as on validation; Cohen's h; answers fixed and broken",
+      "secondary_measures": "Hit@1/3/5, MRR, MAP, NDCG; answer similarity; tokens, seconds, dollars",
+      "reply_without_reasoning": "if a no-retrieval reply holds no reasoning, that question is searched with the question and its options; the number is reported",
+      "interruptions": "a stopped run is continued with the same command; no answer is asked again and no finished run is repeated",
+      "reporting": "reported whatever the result; no setting is changed after a test result is seen",
+      "change": "written on 2026-12-24 with three systems and extended the same day to five (her decision), before any test question was answered"
+    },
+    "runs": [
+      {
+        "system": "no_retrieval",
+        "dataset": "medqa",
+        "split": "test",
+        "model": "llama-3.1-8b-instruct",
+        "model_settings": {
+          "id": "meta-llama/llama-3.1-8b-instruct",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 2048,
+          "route": [
+            "deepinfra/fp8"
+          ]
+        },
+        "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+        "config_sha256": "653b74ccadfd88b4d8547e2769423adc752143f110d8747b33ad52b73197f2e7",
+        "search": "no-retrieval"
+      },
+      {
+        "system": "no_retrieval",
+        "dataset": "medqa",
+        "split": "test",
+        "model": "mistral-small-3.2-24b-instruct",
+        "model_settings": {
+          "id": "mistralai/mistral-small-3.2-24b-instruct",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 2048,
+          "route": [
+            "deepinfra/fp8/flex"
+          ]
+        },
+        "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+        "config_sha256": "d27ddfc761cfd56042bfad3459241037406d2bfd498cd6fbebfa8e79c3804776",
+        "search": "no-retrieval"
+      },
+      {
+        "system": "standard",
+        "dataset": "medqa",
+        "split": "test",
+        "model": "llama-3.1-8b-instruct",
+        "model_settings": {
+          "id": "meta-llama/llama-3.1-8b-instruct",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 2048,
+          "route": [
+            "deepinfra/fp8"
+          ]
+        },
+        "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+        "config_sha256": "9437076fca309474cf9e9b0d4fd067417a97ea36f97b9815b1f89a4171b3c92f",
+        "search": "standard"
+      },
+      {
+        "system": "standard",
+        "dataset": "medqa",
+        "split": "test",
+        "model": "llama-3.1-8b-instruct",
+        "model_settings": {
+          "id": "meta-llama/llama-3.1-8b-instruct",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 2048,
+          "route": [
+            "deepinfra/fp8"
+          ]
+        },
+        "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+        "config_sha256": "df334a8ea3275c0218d2bb596d0baad513991960692978cda4761695607ed904",
+        "search": "random-passages"
+      },
+      {
+        "system": "proposed",
+        "dataset": "medqa",
+        "split": "test",
+        "model": "llama-3.1-8b-instruct",
+        "model_settings": {
+          "id": "meta-llama/llama-3.1-8b-instruct",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 2048,
+          "route": [
+            "deepinfra/fp8"
+          ]
+        },
+        "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+        "config_sha256": "7a58f6a90048fcd0c10bee0915159f77277213db6c8154b0ed704ea7dad23f32",
+        "search": "proposed"
+      },
+      {
+        "system": "proposed",
+        "dataset": "medqa",
+        "split": "test",
+        "model": "llama-3.1-8b-instruct",
+        "model_settings": {
+          "id": "meta-llama/llama-3.1-8b-instruct",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 2048,
+          "route": [
+            "deepinfra/fp8"
+          ]
+        },
+        "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+        "config_sha256": "96f1297c9ee747bc9ded06dbf65f97f63da632fc2a768955feb2a5061f8cc8cf",
+        "search": "proposed-without-reasoning"
+      },
+      {
+        "system": "standard",
+        "dataset": "medqa",
+        "split": "test",
+        "model": "mistral-small-3.2-24b-instruct",
+        "model_settings": {
+          "id": "mistralai/mistral-small-3.2-24b-instruct",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 2048,
+          "route": [
+            "deepinfra/fp8/flex"
+          ]
+        },
+        "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+        "config_sha256": "5ef5ba6b432e8f91f8c53a940eabe70e1ee7702aa63b69d6a6308be678b22199",
+        "search": "standard"
+      },
+      {
+        "system": "standard",
+        "dataset": "medqa",
+        "split": "test",
+        "model": "mistral-small-3.2-24b-instruct",
+        "model_settings": {
+          "id": "mistralai/mistral-small-3.2-24b-instruct",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 2048,
+          "route": [
+            "deepinfra/fp8/flex"
+          ]
+        },
+        "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+        "config_sha256": "8dc3283b46dfbddd8e5231ebf9bc0a95ab1cdbbaf3f4d58b7b548a35a19123ad",
+        "search": "random-passages"
+      },
+      {
+        "system": "proposed",
+        "dataset": "medqa",
+        "split": "test",
+        "model": "mistral-small-3.2-24b-instruct",
+        "model_settings": {
+          "id": "mistralai/mistral-small-3.2-24b-instruct",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 2048,
+          "route": [
+            "deepinfra/fp8/flex"
+          ]
+        },
+        "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+        "config_sha256": "7bd8a5078eb2e68b0481dc6a4f5a35852be53a6511a6d939f1cdff6aa7b7d00a",
+        "search": "proposed"
+      },
+      {
+        "system": "proposed",
+        "dataset": "medqa",
+        "split": "test",
+        "model": "mistral-small-3.2-24b-instruct",
+        "model_settings": {
+          "id": "mistralai/mistral-small-3.2-24b-instruct",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 2048,
+          "route": [
+            "deepinfra/fp8/flex"
+          ]
+        },
+        "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+        "config_sha256": "615acf1271285e4f1bff5b846a073d95ea36a3a7e2297662eff9933a64dff673",
+        "search": "proposed-without-reasoning"
+      }
+    ],
+    "answer_rule_note": "The answer-reading rule is not part of the fingerprint. It is frozen with the plan before the first run of the restart (src/runs.py, STUDY_RULE) and is not changed afterwards; the thesis must state that an earlier version of the study widened it after seeing test results and was discarded."
+  }
+}

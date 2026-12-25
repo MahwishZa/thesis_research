@@ -1,22 +1,15 @@
 """The answering models and their client (OpenRouter's chat API; plain Python, no package needed).
 
-The models of this study (agreed by the researcher, 2026-12-03; the third model is GPT-4o-mini since 2026-12-04, "Use gpt-4o-mini instead"):
-  llama-3.1-8b-instruct          Meta; the cheap reader used to choose the retrieval method; closest to the paper's Llama-3-8B
-  mistral-small-3.2-24b-instruct Mistral AI; the Mistral representative
-  gpt-4o-mini-2024-07-18         OpenAI; the small model of the GPT-4o family, a cheaper stand-in for the base paper's GPT-4o backbone
-                                 (GPT-4o itself costs about $7 per closed-book test run, more than the budget; a reported deviation;
-                                 the dated snapshot is pinned so that the model cannot change under the study)
-All three run in the same setting: temperature 0, seed 0, at most 2,048 output tokens (the paper states no limit; the researcher, 2026-12-07: "extend the limit to one that is suitable for strong LLMs"; the researcher: "the GPT-4o model must run in
-the same setting as the other two LLMs"; then "Use gpt-4o-mini instead")
-Each model is pinned to one host endpoint ("route", with no fallback), so that every answer of a run comes from the same host
-and precision. The researcher chose fp8 hosts with seed support for the two open models (2026-12-04: "Yes, fp8 for all three"),
-from her `python -m src.main models --endpoints` listing of 2026-12-04. GPT-4o-mini is pinned to OpenAI's own endpoint (tag "openai",
-seed supported ✔ the same listing; no fallback).
+  llama-3.1-8b-instruct           Meta, 8 billion parameters: used in every experiment
+  mistral-small-3.2-24b-instruct  Mistral AI, 24 billion parameters: used in every experiment
+  gpt-4o-mini-2024-07-18          OpenAI: prepared as a spare model; no saved run uses it
 
-The base paper (RAG², Sohn et al., NAACL 2025, Table 2) uses Llama-3-8B-Instruct, Meerkat-7B and GPT-4o as backbones. OpenRouter
-no longer lists Llama-3-8B-Instruct (checked 2026-12-03), so the hosted open model here is Llama-3.1-8B-Instruct, the same
-family and size in a newer version (not in the paper: a reported deviation). Decoding is greedy (temperature 0), as in the paper (Appendix A.3). Every call costs credit,
-so a run needs --allow-paid. `python -m src.main models` prints the price and availability before anything is spent."""
+All run in the same setting: temperature 0 (greedy, as in the base paper, Appendix A.3), seed 0, at most 2,048 output tokens (the paper states no limit).
+Each model is pinned to one host endpoint ("route", with no fallback), so that every answer of a run comes from the same host and precision; both open
+models run in fp8 on a host with seed support. The base paper's Llama-3-8B-Instruct is no longer listed by OpenRouter (checked 2026-12-03), so the
+newer version of the same size is used.
+
+Every call costs credit, so a run needs --allow-paid. `python -m src.main models` prints the price and availability before anything is spent."""
 
 import argparse
 import contextlib
@@ -34,15 +27,15 @@ from src.utils import get_logger, http_json, load_env
 CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 MODELS_URL = "https://openrouter.ai/api/v1/models"
 MODELS = {
-    # Pinned endpoints and their prices per million tokens in / out (her listing, 2026-12-04); the host is also recorded per answer.
+    # Pinned endpoints and their prices per million tokens in / out (OpenRouter's listing of 2026-12-04); the host is also recorded per answer.
     "llama-3.1-8b-instruct": {"id": "meta-llama/llama-3.1-8b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 2048,
                               "route": ["deepinfra/fp8"]},                                # $0.02 / $0.04
     "mistral-small-3.2-24b-instruct": {"id": "mistralai/mistral-small-3.2-24b-instruct", "temperature": 0.0, "seed": 0, "max_tokens": 2048,
                                        "route": ["deepinfra/fp8/flex"]},                  # $0.06 / $0.16
     "gpt-4o-mini-2024-07-18": {"id": "openai/gpt-4o-mini-2024-07-18", "temperature": 0.0, "seed": 0, "max_tokens": 2048,
-                          "route": ["openai"]},                                           # $0.15 / $0.60 (her listing, 2026-12-04)
+                          "route": ["openai"]},                                           # $0.15 / $0.60
 }
-PRICES = {"llama-3.1-8b-instruct": (0.02, 0.04), "mistral-small-3.2-24b-instruct": (0.06, 0.16), "gpt-4o-mini-2024-07-18": (0.15, 0.60)}   # US dollars per million tokens, in / out (her listing, 2026-12-04)
+PRICES = {"llama-3.1-8b-instruct": (0.02, 0.04), "mistral-small-3.2-24b-instruct": (0.06, 0.16), "gpt-4o-mini-2024-07-18": (0.15, 0.60)}   # US dollars per million tokens, in / out (listing of 2026-12-04)
 SHORT = {"llama-3.1-8b-instruct": "llama", "mistral-small-3.2-24b-instruct": "mistral", "gpt-4o-mini-2024-07-18": "gpt"}      # a model in the names of run folders
 KEY_NAME = "OPENROUTER_API_KEY"
 RETRY_CODES = {408, 409, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 529}     # 520-524: Cloudflare's errors in front of a host (a DeepInfra

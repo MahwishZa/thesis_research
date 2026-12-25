@@ -27,7 +27,7 @@ SPLITS = ("validation", "test", "train")
 
 
 def recorded_search(name):
-    """The code a run records for the plain name typed by the researcher; a code is still accepted as it is."""
+    """The code a run records for the plain name typed in a command; a code is still accepted as it is."""
     return RECORDED.get(name, name)
 
 

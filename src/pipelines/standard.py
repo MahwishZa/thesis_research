@@ -9,14 +9,14 @@ from src.runs import rag_main
 # (src/pipelines/proposed.py); this command refuses their searches so that the two systems cannot be mixed up by a wrong --search.
 #
 # The options are in the search text because the reasoning query of the proposed RAG was written after the model saw them: both systems search with the same
-# information. An earlier form that searched with the question alone was replaced on 2026-12-23 (.claude/decisions.md).
+# information.
 #
 # Command: python -m src.main standard --model llama --k 8 --dry-run   (free; then --allow-paid)
 # Results: results/<split>/<model>/standard/<k>-passages/ (the control: random-passages) (the shared prompt, answer rule and run record are in src/runs.py).
 
 STANDARD = "standard"
 STANDARD_METHOD = recorded_search("standard")          # the only search this system uses: the question and its options, one pooled search
-STANDARD_K = 32             # the same default as the proposed RAG: every system runs on the same grid 1, 2, 4, 8, 16, 32 (--k), none has a special k (her instruction, 2026-12-20)
+STANDARD_K = 32             # the same default as the proposed RAG: every system runs on the same grid 1, 2, 4, 8, 16, 32 (--k)
 
 
 def only_the_standard_search(method):

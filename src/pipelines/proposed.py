@@ -5,7 +5,7 @@ from src.retrieval.retriever import REASONING_QUERY, RERANKED, parse_method
 from src.runs import rag_main
 
 
-# The proposed RAG adapts the retrieval steps of RAG² (Sohn et al. 2025) and the score fusion of the supervisor's paper (Aziz et al. 2026, Eqs. 1-2, alpha = 0.4 for BGE):
+# The proposed RAG adapts the retrieval steps of RAG² (Sohn et al. 2025) and the score fusion of Aziz et al. (2026, Eqs. 1-2, alpha = 0.4 for BGE):
 # the model's own reasoning is the query; each of the four sources is searched on its own by MedCPT and BGE-small, whose scores are fused; the MedCPT cross-encoder
 # re-ranks the candidates against the same reasoning; the k best go to the model.
 #

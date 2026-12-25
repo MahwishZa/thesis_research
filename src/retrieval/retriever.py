@@ -237,7 +237,7 @@ def load_reasoning(path, questions):
     return [reasoning_only(replies[q["id"]]) or options_query(q) for q in questions]
 
 
-N_SUBQUERIES = 6                    # the supervisor's hybrid configuration (his Table 5)
+N_SUBQUERIES = 6                    # the hybrid configuration of Aziz et al. (2026, Table 5)
 LISTED = re.compile(r"^\s*(?:\d+[.)]|[-*\u2022])\s+(.*\S)\s*$")                             # a numbered or bulleted line
 LABEL_ONLY = re.compile(r"^\*\*[^*]+\*\*\s*[:\-\u2013]?\s*$")                                  # a line that holds only a **label**
 QUOTED = re.compile(r'"([^"\n]{3,})"|\u201c([^\u201d\n]{3,})\u201d')                   # a text in quotation marks
@@ -427,10 +427,7 @@ def encode_queries(texts, encoder, batch_size=32):
 
 def committed_index(data, method):
     """(folder, report section) of an index whose files match the SHA-256 values of data/processed/index/report.json."""
-    report_path = os.path.join(data, "processed", "index", "report.json")
-    if not os.path.isfile(report_path):
-        raise SystemExit(f"{report_path} is not there: run python -m src.main build-index --encoder {method} first")
-    report = read_json(report_path)
+    report_path, report = os.path.join(data, "processed", "index", "report.json"), index_report(data)
     if method not in report:
         raise SystemExit(f"{report_path} has no {method} section: run python -m src.main build-index --encoder {method}")
     folder = os.path.join(data, "processed", "index", method)
