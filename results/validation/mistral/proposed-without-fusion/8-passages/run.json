@@ -1,0 +1,39 @@
+{
+  "settings": {
+    "system": "proposed",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/evaluation/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "mistral-small-3.2-24b-instruct",
+    "model_settings": {
+      "id": "mistralai/mistral-small-3.2-24b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "deepinfra/fp8/flex"
+      ]
+    },
+    "prompt": "letter_text_rag_v2",
+    "prompt_sha256": "bb6137bdcd452fc22789f059f8c8c1e2ff463a7207435c673f9093e6386186c2",
+    "retrieval": {
+      "method": "medcpt.baseline",
+      "k": 8,
+      "hits_sha256": "d2c2d5aa307e4beb3d5ab769313fa97c6bf7387e1947e1f5dce180fa8d2ff05d",
+      "index_files": {
+        "embeddings.npy": "b725a535f8ff11e846c9624837e64ae188a72e5f5d875a465d0ced3062656a75",
+        "ids.txt": "c62b089fe2f4736d290084d4ce6c0626ce5e9fef77559d740d89671f385237e6"
+      },
+      "selection": "k per source, pooled, re-ranked, k kept",
+      "rationales_sha256": "1adeba166e7fbc499806acf2ad5938c005d7295ca54042304ce3b2af634eac67"
+    },
+    "answer": "text"
+  },
+  "status": "complete",
+  "answered": 1272,
+  "of": 1272,
+  "config_sha256": "e0f156588ccfdf57f41ec9eb5d1391b4c32475d56df742a063bd397b24174800",
+  "code_commit": "858879d84411e1cd39f291290e09f3de140ef445+changes",
+  "answer_rule_at_run": "standard"
+}

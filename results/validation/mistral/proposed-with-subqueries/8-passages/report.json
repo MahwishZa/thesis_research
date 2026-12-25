@@ -1,0 +1,59 @@
+{
+  "run": {
+    "system": "proposed",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/evaluation/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "mistral-small-3.2-24b-instruct",
+    "model_settings": {
+      "id": "mistralai/mistral-small-3.2-24b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "deepinfra/fp8/flex"
+      ]
+    },
+    "prompt": "letter_text_rag_v2",
+    "prompt_sha256": "bb6137bdcd452fc22789f059f8c8c1e2ff463a7207435c673f9093e6386186c2",
+    "retrieval": {
+      "method": "hybrid.stepdown",
+      "k": 8,
+      "hits_sha256": "1580f42159dec4dbbc7368ec6dfbdc16f7d0f885a597e703bf09bf54e5c3a3c8",
+      "index_files": {
+        "medcpt/embeddings.npy": "b725a535f8ff11e846c9624837e64ae188a72e5f5d875a465d0ced3062656a75",
+        "medcpt/ids.txt": "c62b089fe2f4736d290084d4ce6c0626ce5e9fef77559d740d89671f385237e6",
+        "bge/embeddings.npy": "95073692ab865c059a78c4e01755b781c4fd2faafb1450eda192a13f21874704",
+        "bge/ids.txt": "c62b089fe2f4736d290084d4ce6c0626ce5e9fef77559d740d89671f385237e6"
+      },
+      "selection": "k per source, pooled, re-ranked, k kept",
+      "rationales_sha256": "1adeba166e7fbc499806acf2ad5938c005d7295ca54042304ce3b2af634eac67",
+      "subqueries_sha256": "9d1644fde5e20ad314c96016cd9e6958748dda9e640238455a22bc73970b95ec"
+    },
+    "answer": "text"
+  },
+  "status": "complete",
+  "partial_run": false,
+  "answer_rule": "standard",
+  "questions": 1272,
+  "answered": 1272,
+  "correct": 1086,
+  "accuracy": 0.853774,
+  "accuracy_95ci_wilson": [
+    0.833291,
+    0.872126
+  ],
+  "readable_answers": 1272,
+  "invalid_answers": 0,
+  "refusals": 0,
+  "truncated": 0,
+  "passages_per_question": 8.0,
+  "questions_without_passages": 0,
+  "tokens_in": 1935260,
+  "tokens_out": 689958,
+  "mean_seconds": 14.65,
+  "median_tokens": 2061.0,
+  "mean_tokens": 2063.9,
+  "median_seconds": 11.21
+}
