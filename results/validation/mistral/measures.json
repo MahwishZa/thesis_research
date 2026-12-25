@@ -1,0 +1,178 @@
+{
+  "systems": [
+    "No retrieval",
+    "Standard RAG (k = 32)",
+    "Proposed RAG (k = 32)",
+    "Proposed RAG with sub-queries (k = 32)"
+  ],
+  "pairs": {
+    "Standard RAG (k = 32) vs No retrieval": {
+      "n": 1272,
+      "accuracy": 0.8113207547169812,
+      "reference_accuracy": 0.8286163522012578,
+      "difference": -0.01729559748427667,
+      "cohens_h": -0.04502729387815352,
+      "mcnemar_p": 0.09447453522193144,
+      "fixed": 68,
+      "broken": 90,
+      "help_rate": [
+        0.3119266055045872,
+        [
+          0.254133,
+          0.376234
+        ]
+      ],
+      "harm_rate": [
+        0.08538899430740038,
+        [
+          0.069987,
+          0.103802
+        ]
+      ],
+      "holm_p": 0.1889490704438629
+    },
+    "Proposed RAG (k = 32) vs No retrieval": {
+      "n": 1272,
+      "accuracy": 0.8694968553459119,
+      "reference_accuracy": 0.8286163522012578,
+      "difference": 0.04088050314465408,
+      "cohens_h": 0.1144343021312717,
+      "mcnemar_p": 2.0151658417759e-05,
+      "fixed": 99,
+      "broken": 47,
+      "help_rate": [
+        0.4541284403669725,
+        [
+          0.3894,
+          0.520446
+        ]
+      ],
+      "harm_rate": [
+        0.04459203036053131,
+        [
+          0.033698,
+          0.058794
+        ]
+      ],
+      "holm_p": 8.0606633671036e-05
+    },
+    "Proposed RAG with sub-queries (k = 32) vs No retrieval": {
+      "n": 1272,
+      "accuracy": 0.860062893081761,
+      "reference_accuracy": 0.8286163522012578,
+      "difference": 0.03144654088050314,
+      "cohens_h": 0.08684240912627716,
+      "mcnemar_p": 0.0004158549963943556,
+      "fixed": 82,
+      "broken": 42,
+      "help_rate": [
+        0.3761467889908257,
+        [
+          0.31451,
+          0.442073
+        ]
+      ],
+      "harm_rate": [
+        0.03984819734345351,
+        [
+          0.029614,
+          0.053424
+        ]
+      ],
+      "holm_p": 0.0012475649891830667
+    },
+    "Proposed RAG (k = 32) vs Standard RAG (k = 32)": {
+      "n": 1272,
+      "accuracy": 0.8694968553459119,
+      "reference_accuracy": 0.8113207547169812,
+      "difference": 0.05817610062893075,
+      "cohens_h": 0.15946159600942522,
+      "mcnemar_p": 3.288385736388325e-09,
+      "fixed": 116,
+      "broken": 42,
+      "help_rate": [
+        0.48333333333333334,
+        [
+          0.420873,
+          0.546319
+        ]
+      ],
+      "harm_rate": [
+        0.040697674418604654,
+        [
+          0.030248,
+          0.054554
+        ]
+      ],
+      "holm_p": 1.9730314418329948e-08
+    },
+    "Proposed RAG with sub-queries (k = 32) vs Standard RAG (k = 32)": {
+      "n": 1272,
+      "accuracy": 0.860062893081761,
+      "reference_accuracy": 0.8113207547169812,
+      "difference": 0.04874213836477981,
+      "cohens_h": 0.13186970300443068,
+      "mcnemar_p": 8.92426444984096e-07,
+      "fixed": 110,
+      "broken": 48,
+      "help_rate": [
+        0.4583333333333333,
+        [
+          0.396447,
+          0.521532
+        ]
+      ],
+      "harm_rate": [
+        0.046511627906976744,
+        [
+          0.035259,
+          0.061128
+        ]
+      ],
+      "holm_p": 4.46213222492048e-06
+    },
+    "Proposed RAG with sub-queries (k = 32) vs Proposed RAG (k = 32)": {
+      "n": 1272,
+      "accuracy": 0.860062893081761,
+      "reference_accuracy": 0.8694968553459119,
+      "difference": -0.009433962264150941,
+      "cohens_h": -0.02759189300499454,
+      "mcnemar_p": 0.3112309933213218,
+      "fixed": 53,
+      "broken": 65,
+      "help_rate": [
+        0.3192771084337349,
+        [
+          0.253133,
+          0.393596
+        ]
+      ],
+      "harm_rate": [
+        0.05877034358047016,
+        [
+          0.046376,
+          0.074219
+        ]
+      ],
+      "holm_p": 0.3112309933213218
+    }
+  },
+  "cost": {
+    "No retrieval": {
+      "dollars": 0.12244376,
+      "extra_calls_dollars": 0.0
+    },
+    "Standard RAG (k = 32)": {
+      "dollars": 0.53762542,
+      "extra_calls_dollars": 0.0
+    },
+    "Proposed RAG (k = 32)": {
+      "dollars": 0.64277154,
+      "extra_calls_dollars": 0.12244376
+    },
+    "Proposed RAG with sub-queries (k = 32)": {
+      "dollars": 0.7207659799999999,
+      "extra_calls_dollars": 0.20065507999999999
+    }
+  }
+}

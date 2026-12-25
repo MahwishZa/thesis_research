@@ -1,4 +1,4 @@
-# Improving RAG for Medical Question Answering
+# Reasoning-Guided Retrieval-Augmented Generation for Medical Question Answering
 
 ## Overview
 
@@ -7,4 +7,4 @@ Existing retrieval-augmented generation (RAG) methods usually search a document 
 ### Objectives
 
 1. To implement and validate the proposed system using predefined evaluation metrics for retrieval and generation performance.
-2. To determine the extent to which the proposed system improves retrieval and generation performance compared with relevant models and existing works.
+2. To determine the extent to which the proposed system improves retrieval and generation performance compared with relevant models and existing work.

@@ -1,0 +1,74 @@
+{
+  "results/test/llama/standard/32-passages": {
+    "checked": 784,
+    "hit@1": 0.066327,
+    "hit@3": 0.128827,
+    "hit@5": 0.172194,
+    "reciprocal_rank": 0.120933,
+    "average_precision": 0.08869,
+    "ndcg": 0.170688
+  },
+  "results/test/llama/random-passages/32-passages": {
+    "checked": 784,
+    "hit@1": 0.001276,
+    "hit@3": 0.002551,
+    "hit@5": 0.005102,
+    "reciprocal_rank": 0.002986,
+    "average_precision": 0.003067,
+    "ndcg": 0.005495
+  },
+  "results/test/llama/proposed/32-passages": {
+    "checked": 784,
+    "hit@1": 0.211735,
+    "hit@3": 0.332908,
+    "hit@5": 0.406888,
+    "reciprocal_rank": 0.298033,
+    "average_precision": 0.223971,
+    "ndcg": 0.35418
+  },
+  "results/test/llama/proposed-without-reasoning/32-passages": {
+    "checked": 784,
+    "hit@1": 0.17602,
+    "hit@3": 0.309949,
+    "hit@5": 0.371173,
+    "reciprocal_rank": 0.264496,
+    "average_precision": 0.195329,
+    "ndcg": 0.312528
+  },
+  "results/test/mistral/standard/16-passages": {
+    "checked": 784,
+    "hit@1": 0.066327,
+    "hit@3": 0.128827,
+    "hit@5": 0.172194,
+    "reciprocal_rank": 0.117086,
+    "average_precision": 0.097618,
+    "ndcg": 0.152976
+  },
+  "results/test/mistral/random-passages/16-passages": {
+    "checked": 784,
+    "hit@1": 0.0,
+    "hit@3": 0.002551,
+    "hit@5": 0.005102,
+    "reciprocal_rank": 0.002073,
+    "average_precision": 0.00222,
+    "ndcg": 0.004082
+  },
+  "results/test/mistral/proposed/16-passages": {
+    "checked": 784,
+    "hit@1": 0.215561,
+    "hit@3": 0.36352,
+    "hit@5": 0.419643,
+    "reciprocal_rank": 0.307606,
+    "average_precision": 0.251921,
+    "ndcg": 0.353129
+  },
+  "results/test/mistral/proposed-without-reasoning/16-passages": {
+    "checked": 784,
+    "hit@1": 0.173469,
+    "hit@3": 0.285714,
+    "hit@5": 0.357143,
+    "reciprocal_rank": 0.252411,
+    "average_precision": 0.21055,
+    "ndcg": 0.291536
+  }
+}

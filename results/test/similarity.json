@@ -1,0 +1,108 @@
+{
+  "results/test/llama/no-retrieval": {
+    "questions": 1273,
+    "median": 0.674007,
+    "mean": 0.673401
+  },
+  "results/test/llama/standard/32-passages": {
+    "questions": 1273,
+    "median": 0.685387,
+    "mean": 0.68141,
+    "wilcoxon": {
+      "against": "results/test/llama/no-retrieval",
+      "questions_that_differ": 1273,
+      "w_plus": 491474.0,
+      "w_minus": 319427.0,
+      "p": 5.489194028985267e-11
+    }
+  },
+  "results/test/llama/random-passages/32-passages": {
+    "questions": 1273,
+    "median": 0.684942,
+    "mean": 0.680586,
+    "wilcoxon": {
+      "against": "results/test/llama/no-retrieval",
+      "questions_that_differ": 1273,
+      "w_plus": 485958.0,
+      "w_minus": 324943.0,
+      "p": 8.432084325828308e-10
+    }
+  },
+  "results/test/llama/proposed/32-passages": {
+    "questions": 1273,
+    "median": 0.689413,
+    "mean": 0.686525,
+    "wilcoxon": {
+      "against": "results/test/llama/no-retrieval",
+      "questions_that_differ": 1273,
+      "w_plus": 550467.0,
+      "w_minus": 260434.0,
+      "p": 2.103335799772017e-28
+    }
+  },
+  "results/test/llama/proposed-without-reasoning/32-passages": {
+    "questions": 1273,
+    "median": 0.689047,
+    "mean": 0.685355,
+    "wilcoxon": {
+      "against": "results/test/llama/no-retrieval",
+      "questions_that_differ": 1273,
+      "w_plus": 533792.0,
+      "w_minus": 277109.0,
+      "p": 1.336303907613643e-22
+    }
+  },
+  "results/test/mistral/no-retrieval": {
+    "questions": 1273,
+    "median": 0.677859,
+    "mean": 0.675249
+  },
+  "results/test/mistral/standard/16-passages": {
+    "questions": 1273,
+    "median": 0.680335,
+    "mean": 0.677263,
+    "wilcoxon": {
+      "against": "results/test/mistral/no-retrieval",
+      "questions_that_differ": 1273,
+      "w_plus": 436234.0,
+      "w_minus": 374667.0,
+      "p": 0.018955442941041168
+    }
+  },
+  "results/test/mistral/random-passages/16-passages": {
+    "questions": 1273,
+    "median": 0.684628,
+    "mean": 0.679697,
+    "wilcoxon": {
+      "against": "results/test/mistral/no-retrieval",
+      "questions_that_differ": 1273,
+      "w_plus": 482900.0,
+      "w_minus": 328001.0,
+      "p": 3.559142293207718e-09
+    }
+  },
+  "results/test/mistral/proposed/16-passages": {
+    "questions": 1273,
+    "median": 0.680888,
+    "mean": 0.677054,
+    "wilcoxon": {
+      "against": "results/test/mistral/no-retrieval",
+      "questions_that_differ": 1273,
+      "w_plus": 433659.0,
+      "w_minus": 377242.0,
+      "p": 0.03154500809730665
+    }
+  },
+  "results/test/mistral/proposed-without-reasoning/16-passages": {
+    "questions": 1273,
+    "median": 0.681812,
+    "mean": 0.679051,
+    "wilcoxon": {
+      "against": "results/test/mistral/no-retrieval",
+      "questions_that_differ": 1273,
+      "w_plus": 462475.0,
+      "w_minus": 348426.0,
+      "p": 1.3826254898338415e-05
+    }
+  }
+}
