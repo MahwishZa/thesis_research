@@ -1,0 +1,59 @@
+{
+  "run": {
+    "system": "proposed",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/evaluation/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "llama-3.1-8b-instruct",
+    "model_settings": {
+      "id": "meta-llama/llama-3.1-8b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "deepinfra/fp8"
+      ]
+    },
+    "prompt": "letter_text_rag_v2",
+    "prompt_sha256": "bb6137bdcd452fc22789f059f8c8c1e2ff463a7207435c673f9093e6386186c2",
+    "retrieval": {
+      "method": "hybrid.stepdown",
+      "k": 4,
+      "hits_sha256": "d589c191279255c8eadea9f7f740cea2afbc14e75b6308c70e9d91c3a930e21f",
+      "index_files": {
+        "medcpt/embeddings.npy": "b725a535f8ff11e846c9624837e64ae188a72e5f5d875a465d0ced3062656a75",
+        "medcpt/ids.txt": "c62b089fe2f4736d290084d4ce6c0626ce5e9fef77559d740d89671f385237e6",
+        "bge/embeddings.npy": "95073692ab865c059a78c4e01755b781c4fd2faafb1450eda192a13f21874704",
+        "bge/ids.txt": "c62b089fe2f4736d290084d4ce6c0626ce5e9fef77559d740d89671f385237e6"
+      },
+      "selection": "k per source, pooled, re-ranked, k kept",
+      "rationales_sha256": "dc15a30425012754a039ac20794bd754758980ff06cdcd533fef15a8f1abb9fa",
+      "subqueries_sha256": "b784de550868173f42ddc59940b21111b975e49b06ad2d1755cc01df183f6444"
+    },
+    "answer": "text"
+  },
+  "status": "complete",
+  "partial_run": false,
+  "answer_rule": "standard",
+  "questions": 1272,
+  "answered": 1272,
+  "correct": 886,
+  "accuracy": 0.696541,
+  "accuracy_95ci_wilson": [
+    0.670715,
+    0.721183
+  ],
+  "readable_answers": 1252,
+  "invalid_answers": 20,
+  "refusals": 0,
+  "truncated": 22,
+  "passages_per_question": 4.0,
+  "questions_without_passages": 0,
+  "tokens_in": 1163625,
+  "tokens_out": 533024,
+  "mean_seconds": 5.38,
+  "median_tokens": 1301.0,
+  "mean_tokens": 1333.8,
+  "median_seconds": 4.95
+}

@@ -1,0 +1,29 @@
+{
+  "settings": {
+    "system": "subqueries",
+    "dataset": "medqa",
+    "split": "validation",
+    "questions": "data/processed/evaluation/medqa/validation.jsonl",
+    "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+    "model": "llama-3.1-8b-instruct",
+    "model_settings": {
+      "id": "meta-llama/llama-3.1-8b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "deepinfra/fp8"
+      ]
+    },
+    "prompt": "stepdown_rationale_v1",
+    "prompt_sha256": "09e0988df3f9a36293614bafd8af8a4bd58903cc52bdcc59fec1d2e812add6a5",
+    "n_subqueries": 6,
+    "rationales_sha256": "dc15a30425012754a039ac20794bd754758980ff06cdcd533fef15a8f1abb9fa"
+  },
+  "status": "complete",
+  "answered": 1272,
+  "of": 1272,
+  "config_sha256": "82217ef13c22f678ecb20ae0dbb2ae04c5b0a82d4527c70bc4c464232b2ee7f8",
+  "code_commit": "49fd6a6017226c5073189e5945e4ba603817e8c3+changes",
+  "answer_rule_at_run": "custom"
+}

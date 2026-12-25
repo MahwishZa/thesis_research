@@ -1,0 +1,58 @@
+{
+  "run": {
+    "system": "proposed",
+    "dataset": "medqa",
+    "split": "test",
+    "questions": "data/processed/evaluation/medqa/test.jsonl",
+    "questions_sha256": "6ebeb733067aedd9ae5ac4ed973566c3996ab4de179ebfba466d935b6abba1e2",
+    "model": "llama-3.1-8b-instruct",
+    "model_settings": {
+      "id": "meta-llama/llama-3.1-8b-instruct",
+      "temperature": 0.0,
+      "seed": 0,
+      "max_tokens": 2048,
+      "route": [
+        "deepinfra/fp8"
+      ]
+    },
+    "prompt": "letter_text_rag_v2",
+    "prompt_sha256": "bb6137bdcd452fc22789f059f8c8c1e2ff463a7207435c673f9093e6386186c2",
+    "retrieval": {
+      "method": "hybrid.baseline",
+      "k": 32,
+      "hits_sha256": "3af796011abead548dcfa5067da55e0688989cc4ea2e6a67b4d7d4c346fe9b7d",
+      "index_files": {
+        "medcpt/embeddings.npy": "b725a535f8ff11e846c9624837e64ae188a72e5f5d875a465d0ced3062656a75",
+        "medcpt/ids.txt": "c62b089fe2f4736d290084d4ce6c0626ce5e9fef77559d740d89671f385237e6",
+        "bge/embeddings.npy": "95073692ab865c059a78c4e01755b781c4fd2faafb1450eda192a13f21874704",
+        "bge/ids.txt": "c62b089fe2f4736d290084d4ce6c0626ce5e9fef77559d740d89671f385237e6"
+      },
+      "selection": "k per source, pooled, re-ranked, k kept",
+      "rationales_sha256": "3adb1634dbb99dc89e1aedc256cb4ae19a060ccd34fd1ed3315f1e72e97b1fbc"
+    },
+    "answer": "text"
+  },
+  "status": "complete",
+  "partial_run": false,
+  "answer_rule": "standard",
+  "questions": 1273,
+  "answered": 1273,
+  "correct": 896,
+  "accuracy": 0.703849,
+  "accuracy_95ci_wilson": [
+    0.678186,
+    0.728286
+  ],
+  "readable_answers": 1248,
+  "invalid_answers": 25,
+  "refusals": 0,
+  "truncated": 26,
+  "passages_per_question": 32.0,
+  "questions_without_passages": 0,
+  "tokens_in": 6627889,
+  "tokens_out": 490525,
+  "mean_seconds": 2.97,
+  "median_tokens": 5554,
+  "mean_tokens": 5591.8,
+  "median_seconds": 2.73
+}
