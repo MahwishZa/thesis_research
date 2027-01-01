@@ -1,0 +1,119 @@
+{
+  "settings": {
+    "seed": 0,
+    "textbooks": "6c6c5fb2b3eccd3acaf07a2b1b23eb990fbef9e433aa54789d3c4d2984578649",
+    "method": "UMAP 10 dimensions, Gaussian mixture, BIC, two passes",
+    "broad": [
+      10,
+      20,
+      30,
+      40,
+      49
+    ],
+    "sizes": [
+      60,
+      40,
+      30,
+      20,
+      14,
+      10,
+      7
+    ],
+    "compared": [
+      12,
+      8,
+      6,
+      5,
+      4
+    ]
+  },
+  "passages": 121547,
+  "books": 18,
+  "terms": 1549,
+  "groupings": {
+    "as in RAPTOR": {
+      "topics": 2023,
+      "median_size": 58.0,
+      "largest": 184,
+      "passages_in_topics_of_3_to_25": 0.01614190395484874,
+      "similarity": 0.7107544256598572,
+      "two_starts": 0.5753446318505868,
+      "same_book": 0.9678023445116241,
+      "several_books": 0.2965892239248641,
+      "same_term": 0.09480863002643723
+    },
+    "book style removed": {
+      "topics": 2025,
+      "median_size": 58.0,
+      "largest": 167,
+      "passages_in_topics_of_3_to_25": 0.01799303972948736,
+      "similarity": 0.7182849894630162,
+      "two_starts": 0.515865307227006,
+      "same_book": 0.49794097328368303,
+      "several_books": 0.9318518518518518,
+      "same_term": 0.12983311684473142
+    },
+    "k-means": {
+      "topics": 2023,
+      "median_size": 60.0,
+      "largest": 277,
+      "passages_in_topics_of_3_to_25": 0.030391535784511342,
+      "similarity": 0.6957346594318118,
+      "two_starts": 0.18966495349750226,
+      "same_book": 0.37407471806606163,
+      "several_books": 0.9419666845781838,
+      "same_term": 0.09416766156128478
+    },
+    "book order": {
+      "topics": 12165,
+      "median_size": 10.0,
+      "largest": 10,
+      "passages_in_topics_of_3_to_25": 0.9999095000287954,
+      "similarity": 0.7360882599034078,
+      "two_starts": null,
+      "same_book": 1.0,
+      "several_books": 0.0,
+      "same_term": 0.02576103600748757
+    }
+  },
+  "chance": {
+    "similarity": 0.5652530419523943,
+    "same_book": 0.11189277648460969,
+    "same_term": 0.0004675881829079409
+  },
+  "comparison_groups": {
+    "topics": 2025,
+    "groups": 169,
+    "topics_in_two_groups": 0.45037037037037037
+  },
+  "look_alikes": {
+    "right_and_wrong_option": {
+      "couples": 2364,
+      "with_topics": 1318,
+      "same_topic": 0.10091047040971168,
+      "same_comparison_group": 0.21927162367223066,
+      "named_by_one_passage": 0.5978755690440061
+    },
+    "options_of_different_questions": {
+      "couples": 2361,
+      "with_topics": 1143,
+      "same_topic": 0.0,
+      "same_comparison_group": 0.02099737532808399,
+      "named_by_one_passage": 0.08486439195100612
+    },
+    "right_and_chosen_by_llama": {
+      "couples": 194,
+      "with_topics": 102,
+      "same_topic": 0.058823529411764705,
+      "same_comparison_group": 0.23529411764705882,
+      "named_by_one_passage": 0.6470588235294118
+    },
+    "right_and_chosen_by_mistral": {
+      "couples": 87,
+      "with_topics": 44,
+      "same_topic": 0.06818181818181818,
+      "same_comparison_group": 0.09090909090909091,
+      "named_by_one_passage": 0.5454545454545454
+    }
+  }
+}
