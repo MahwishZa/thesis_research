@@ -105,10 +105,8 @@ def cohesion(x, labels):
 def agreement(first, second):
     """The adjusted Rand index of two groupings: 1 for the same groups, about 0 for groups that agree no more than chance."""
     import numpy as np
-    table = np.zeros((first.max() + 1, second.max() + 1))
-    np.add.at(table, (first, second), 1)
-    pairs = lambda counts: (counts * (counts - 1) / 2).sum()                                      # noqa: E731
-    both, a, b, every = pairs(table), pairs(table.sum(axis=1)), pairs(table.sum(axis=0)), len(first) * (len(first) - 1) / 2
+    pairs = lambda labels: (lambda n: (n * (n - 1) / 2).sum())(np.unique(labels, return_counts=True)[1].astype(float))      # noqa: E731
+    both, a, b, every = pairs(np.asarray(first, np.int64) * (int(second.max()) + 1) + second), pairs(first), pairs(second), len(first) * (len(first) - 1) / 2
     return 1.0 if a + b == 2 * both else float((both - a * b / every) / ((a + b) / 2 - a * b / every))
 
 

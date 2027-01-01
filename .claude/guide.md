@@ -57,9 +57,9 @@ python -m src.main compare --family example --pair llama/proposed/32 llama/stand
 - The commands use the validation split. The test split is locked in `results/protocol.json`, and each frozen test run can be made only once.
 - `python -m src.main <command> --help` explains every option.
 
-## Paper 2: the grouping check
+## Paper 2: the free checks
 
-Free, on the laptop; about 15 minutes for each model. It needs the saved proposed searches, the two indexes and the corpus files.
+The passages found for each question (`group-check`). Free, on the laptop; about 15 minutes for each model. It needs the saved proposed searches, the two indexes and the corpus files.
 
 ```text
 python -m pip install -r requirements.txt
@@ -68,6 +68,14 @@ python -m src.main group-check --model mistral
 ```
 
 It writes `data/processed/groups/report.json` (numbers) and `examples_<model>.txt` (groups to read; not in Git, because it holds text of the sources). The measures are explained at the top of `src/retrieval/groups.py`. After a stop, the same command goes on.
+
+The textbooks (`textbook-check`). Free, on the laptop, without an internet connection; about 45 minutes (estimated from a full-size run on made-up data in the sandbox). It needs the two indexes, the textbook passages and the saved Paper 1 answers.
+
+```text
+python -m src.main textbook-check
+```
+
+It writes `data/processed/topics/report.json` (numbers) and `examples.txt` (topics to read; not in Git). The measures are explained at the top of `src/retrieval/topics.py`. After a stop, the same command goes on: a finished grouping is not made again.
 
 ## If something stops
 

@@ -17,6 +17,9 @@ __pycache__/
 /data/processed/retrieval/
 # text of the sources, written by group-check for reading
 /data/processed/groups/examples_*.txt
+# the topics of textbook-check and text of the books; only its report is kept
+/data/processed/topics/*
+!/data/processed/topics/report.json
 *.zip
 *.log
 # checkpoints of interrupted jobs (a finished job deletes its checkpoint)

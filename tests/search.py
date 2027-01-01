@@ -54,6 +54,7 @@ from src.retrieval import groups
 from src.retrieval import indexer
 from src.retrieval import retriever
 from src.retrieval import subqueries
+from src.retrieval import topics
 
 
 class StepdownAndDuplicateTests(unittest.TestCase):
@@ -1085,14 +1086,14 @@ class RerankCheckpointTests(Library):
 NEEDS_UMAP = unittest.skipUnless(importlib.util.find_spec("numpy") and importlib.util.find_spec("umap") and importlib.util.find_spec("sklearn"), "umap-learn or scikit-learn is not installed here")
 
 
-def by_closeness(x, seed):
-    """Stands in for the grouping of group-check where umap-learn is not installed: a passage joins the first group whose first member is close to it."""
+def by_closeness(x, seed, close=0.3):
+    """Stands in for the grouping of group-check where umap-learn is not installed: a passage joins the group whose first member is closest to it, if that one is close."""
     import numpy as np
     leaders, labels = [], []
     for row in x - x.mean(axis=0):
         row = row / np.linalg.norm(row)
         near = [float(row @ leader) for leader in leaders]
-        if not near or max(near) < 0.3:
+        if not near or max(near) < close:
             leaders.append(row)
             near.append(1.0)
         labels.append(int(np.argmax(near)))
@@ -1247,3 +1248,145 @@ class GroupTests(unittest.TestCase):
         found = groups.main_groups(groups.topic_groups(x, 0))
         self.assertGreater(groups.agreement(found, truth), 0.9)
         self.assertEqual(found.tolist(), groups.main_groups(groups.topic_groups(x, 0)).tolist())          # the same seed, the same groups
+
+
+def topics_by_closeness(x, seed, log=None, sizes=topics.SIZES):
+    """Stands in for the grouping of textbook-check: passages must be closer to each other than topics that are compared."""
+    return groups.main_groups(by_closeness(x, seed, 0.8 if sizes is topics.SIZES else 0.3))
+
+
+@NEEDS_FAISS
+class TopicTests(unittest.TestCase):
+    """textbook-check on a library whose topics are known: 4 drugs in 2 families, each in 12 passages of 3 books, and every book with a strong style of its own."""
+    DRUGS = ("Aspirin", "Insulin", "Heparin", "Warfarin")                                          # Aspirin and Insulin are one family here, Heparin and Warfarin the other
+
+    def setUp(self):
+        import numpy as np
+        self.np, rng = np, np.random.default_rng(1)
+        axes = np.linalg.qr(rng.normal(size=(64, 64)))[0]
+        self.book, self.drug = np.repeat(np.arange(3), 16), np.tile(np.repeat(np.arange(4), 4), 3)   # in the order of the books
+        meaning = 1.2 * axes[self.drug // 2] + axes[2 + self.drug] + 0.05 * rng.normal(size=(48, 64))
+        self.clean, self.x = groups.unit(meaning).astype(np.float32), groups.unit(meaning + 6 * axes[6 + self.book]).astype(np.float32)
+
+    def library(self, d):
+        """Corpus, both indexes, two questions and the saved answers of the Paper 1 system."""
+        np = self.np
+        chunks = {"textbooks": [{"id": f"textbook-b{b}-{i % 16:05d}", "text": f"{self.DRUGS[t]} is the subject of passage {i}." + (" Insulin differs from it." if i == 0 else "")}
+                                for i, (b, t) in enumerate(zip(self.book, self.drug, strict=True))],
+                  **{s: [{"id": f"{s}-x-00000", "text": "Aspirin in another source."}] for s in ("cpg", "pubmed", "pmc")}}
+        write_corpus(d, chunks)
+        report = {}
+        for encoder, x in (("medcpt", self.x), ("bge", self.clean)):
+            folder = os.path.join(d, "processed", "index", encoder)
+            os.makedirs(folder)
+            np.save(os.path.join(folder, "embeddings.npy"), np.r_[2 * x, np.ones((3, 64))].astype("<f2"))
+            write_text(os.path.join(folder, "ids.txt"), "".join(c["id"] + "\n" for source in chunks for c in chunks[source]))
+            report[encoder] = {"row_ranges": {"textbooks": [0, 48], "cpg": [48, 49], "pubmed": [49, 50], "pmc": [50, 51]},
+                               "files": {n: {"sha256": file_sha256(os.path.join(folder, n))} for n in ("embeddings.npy", "ids.txt")}}
+        write_json(os.path.join(d, "processed", "index", "report.json"), report)
+        options = dict(zip("ABCD", self.DRUGS, strict=True))
+        write_questions(d, "medqa", [{"id": f"q{q}", "dataset": "medqa", "question": f"Question {q}?", "options": options, "answer": a} for q, a in enumerate("AC")], "validation")
+        for model, k, answers in (("llama", 32, "BA"), ("mistral", 16, "AC")):                    # Llama: one wrong drug of the same family, one of the other family
+            write_jsonl(os.path.join(d, "results", "validation", model, "proposed", f"{k}-passages", "predictions.jsonl"), [{"id": f"q{q}", "pred": p} for q, p in enumerate(answers)])
+        return ["--data", d, "--results", os.path.join(d, "results")]
+
+    def run_check(self, arguments, grouping=topics_by_closeness):
+        shown = io.StringIO()
+        with mock.patch.object(topics, "raptor_topics", grouping), contextlib.redirect_stdout(shown):
+            self.assertEqual(topics.textbook_check_main(arguments), 0)
+        return shown.getvalue()
+
+    def test_the_command_reports_the_known_topics_and_the_look_alikes(self):
+        with tempfile.TemporaryDirectory() as d:
+            shown = self.run_check(self.library(d))
+            report = utils.read_json(os.path.join(d, "processed", "topics", "report.json"))
+            text = Path(d, "processed", "topics", "examples.txt").read_text(encoding="utf-8")
+            self.assertEqual([n for n in os.listdir(os.path.join(d, "processed", "topics")) if "partial" in n or "lock" in n], [])
+        found = report["groupings"]
+        self.assertEqual((report["passages"], report["books"], report["terms"]), (48, 3, 4))
+        self.assertEqual({name: found[name]["topics"] for name in ("as in RAPTOR", "book style removed", "book order")}, {"as in RAPTOR": 3, "book style removed": 4, "book order": 6})
+        self.assertEqual((found["as in RAPTOR"]["same_book"], found["as in RAPTOR"]["several_books"]), (1, 0))                # the style of the book decides
+        self.assertEqual(found["book style removed"]["several_books"], 1)
+        self.assertAlmostEqual(found["book style removed"]["same_book"], 3 * 6 / 66)                                      # 3 books with 4 of the 12 passages each
+        self.assertAlmostEqual(report["chance"]["same_book"], 3 * 120 / 1128)
+        self.assertEqual((found["book style removed"]["two_starts"], found["book order"]["two_starts"]), (1, None))
+        self.assertGreater(found["book style removed"]["similarity"], 0.9)
+        self.assertLess(found["as in RAPTOR"]["similarity"], 0.6)
+        self.assertGreater(found["book style removed"]["same_term"], 0.95)                                                # one passage of Aspirin also names Insulin
+        self.assertEqual((report["comparison_groups"]["topics"], report["comparison_groups"]["groups"]), (4, 2))
+        look = report["look_alikes"]
+        self.assertEqual((look["right_and_wrong_option"]["couples"], look["right_and_wrong_option"]["same_comparison_group"], look["right_and_wrong_option"]["same_topic"]), (6, 1 / 3, 0))
+        self.assertEqual(look["right_and_wrong_option"]["named_by_one_passage"], 1 / 6)                                   # Aspirin with Insulin, in the first question only
+        self.assertEqual((look["right_and_chosen_by_llama"]["couples"], look["right_and_chosen_by_llama"]["same_comparison_group"]), (2, 0.5))
+        self.assertEqual((look["right_and_chosen_by_mistral"]["couples"], look["right_and_chosen_by_mistral"]["same_comparison_group"]), (0, None))
+        self.assertRegex(shown, r"book style removed +4 +12 +0\.\d+ +1\.000 +27\.3% +100\.0%")
+        self.assertIn("(12 passages, 3 books)", text)
+
+    def test_a_stopped_check_keeps_the_finished_groupings(self):
+        with tempfile.TemporaryDirectory() as d:
+            arguments, calls = self.library(d), []
+
+            def stops(x, seed, log=None, sizes=topics.SIZES):
+                calls.append(1)
+                if len(calls) == 3:
+                    raise KeyboardInterrupt
+                return topics_by_closeness(x, seed, log, sizes)
+
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_check(arguments, stops)
+            self.run_check(arguments, stops)
+            self.assertEqual(len(calls), 3 + 3)                                                   # the two that were missing and the comparison groups
+            with self.assertRaises(SystemExit) as stop:
+                self.run_check([*arguments, "--seed", "5"])
+            self.assertIn("--restart", str(stop.exception))
+            calls.clear()
+            calls.extend([1] * 10)
+            self.run_check([*arguments, "--seed", "5", "--restart"], stops)
+            self.assertEqual(len(calls), 10 + 5)                                                  # all four again
+
+    def test_the_style_of_a_book_is_taken_off_and_its_topics_stay(self):
+        np = self.np
+        y = topics.without_style(self.x, self.book)
+        nearest = lambda x: np.argsort(-(x @ x.T) + 9 * np.eye(48), axis=1)[:, :11]                 # noqa: E731
+        self.assertEqual((self.book[nearest(self.x)[:, :8]] == self.book[:, None]).mean(), 1)        # before: the same book first
+        self.assertGreater((self.drug[nearest(y)] == self.drug[:, None]).mean(), 0.95)               # after: the 11 other passages about the drug
+        np.testing.assert_allclose(np.linalg.norm(y, axis=1), 1, rtol=1e-5)
+
+    def test_the_measures_agree_with_a_plain_count(self):
+        np, rng = self.np, self.np.random.default_rng(3)
+        labels = rng.integers(0, 7, 48)
+        labels[labels == 6] = 8                                                                    # a number that no row has: 6 and 7
+        one = [(i, j) for i in range(48) for j in range(i) if labels[i] == labels[j]]
+        self.assertEqual(topics.pairs(labels), len(one))
+        self.assertAlmostEqual(topics.similarity(self.x, labels), float(np.mean([self.x[i] @ self.x[j] for i, j in one])), places=5)
+        self.assertEqual(topics.book_order(np.array([0] * 5 + [1] * 3), 2).tolist(), [0, 0, 1, 1, 2, 3, 3, 4])
+        rows = [[0, 1, 2], [3, 4], [5, 6, 7, 8]]                                                   # the second term is named too rarely to count
+        self.assertAlmostEqual(topics.same_term(np.array([0, 0, 1, 2, 2, 3, 3, 3, 3]), dict(enumerate(rows))), (1 / 3 + 1) / 2)
+
+    def test_two_options_of_one_topic_are_not_counted_as_neighbours(self):
+        labels, groups_of = self.np.array([0, 0, 0, 0, 1, 1, 2, 2]), {0: {0}, 1: {0, 1}, 2: {1}}
+        named = {"a": [0, 1], "b": [2, 3], "c": [4, 5], "d": [6, 7], "once": [7]}
+        found = topics.look_alikes([("a", "b"), ("a", "c"), ("c", "d"), ("a", "d"), ("a", "once")], labels, groups_of, named)
+        self.assertEqual(found, {"couples": 5, "with_topics": 4, "same_topic": 1 / 4, "same_comparison_group": 2 / 4, "named_by_one_passage": 0})
+
+    def test_the_passages_that_name_a_term_are_those_of_names_option(self):
+        texts = ["Beta-thalassaemia minor and alpha trait.", "alpha, beta: thalassaemia", "Vitamin B12 (cobalamin)", "vitamin B1", "VITAMIN B12", "", "b12 vitamin"]
+        terms = ["beta-thalassaemia", "Vitamin B12", "vitamin", "missing", "+"]
+        found = topics.named_by(texts, terms)
+        self.assertEqual(found, {t: [i for i, text in enumerate(texts) if t != "+" and topics.names_option(text, t)] for t in terms})
+        self.assertEqual((found["beta-thalassaemia"], found["Vitamin B12"]), ([0], [2, 4]))
+
+    def test_k_means_finds_the_known_topics(self):
+        found = topics.kmeans_topics(topics.without_style(self.x, self.book), 4, 0)
+        self.assertEqual(len(set(found.tolist())), found.max() + 1)
+        self.assertGreater(groups.agreement(found, self.drug), 0.6)
+
+    @NEEDS_UMAP
+    def test_the_real_grouping_finds_the_known_topics(self):
+        np, rng = self.np, self.np.random.default_rng(0)
+        truth = np.repeat(np.arange(75), 16)                                                       # more than 1,000 passages: both passes are made
+        x = groups.unit(groups.unit(rng.normal(size=(75, 256)))[truth] + 0.8 * groups.unit(rng.normal(size=(1200, 256)))).astype(np.float32)
+        found = topics.raptor_topics(x, 0)
+        self.assertEqual(len(set(found.tolist())), found.max() + 1)
+        self.assertGreater(groups.agreement(found, truth), 0.85)
+        self.assertEqual(found.tolist(), topics.raptor_topics(x, 0).tolist())                      # the same seed, the same topics

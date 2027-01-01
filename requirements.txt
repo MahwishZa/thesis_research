@@ -4,7 +4,7 @@ torch==2.15.0
 transformers==5.24.0
 numpy==2.4.6
 faiss-cpu==1.16.1
-# Paper 2: the topic groups (group-check).
+# Paper 2: the topic groups (group-check, textbook-check).
 umap-learn==0.6.1
 scikit-learn==1.9.1
 # For development only: ruff (the lint: ruff check --select F,E4,E7,E9 .).
