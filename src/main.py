@@ -8,6 +8,7 @@ Data and library (free)
   build-index    the MedCPT index of the corpus, one embedding per chunk (data/processed/index/)
   retrieve       the best passages for each question: --search standard, proposed, proposed-without-reasoning, ... (add --model for a search made from a model's reasoning)
   vector-index-check  FAISS flat inner-product indexes of the MedCPT index and a check that they find the same chunks as the NumPy search (free; retrieve uses them by default; --backend numpy is the reference)
+  group-check    do the passages found for a question form clear and useful topic groups? The first check of Paper 2 (free; data/processed/groups/)
 Systems (paid: need --allow-paid; results/<split>/<model>/<system>/)
   no_retrieval   no retrieval: the model answers from its own knowledge (src/pipelines/no_retrieval.py)
   standard       the standard RAG: the question and its options are the search text, the top k passages go to one model (src/pipelines/standard.py); --control gives each question the passages of another question (the random-passage control)
@@ -31,6 +32,7 @@ COMMANDS = {"prepare-medqa": ("src.data.preprocessing", "prepare_medqa_main"),
             "check-leakage": ("src.retrieval.corpus", "check_leakage_main"), "audit-corpus": ("src.retrieval.corpus", "audit_corpus_main"),
             "retrieve": ("src.retrieval.retriever", "retrieve_main"),
             "vector-index-check": ("src.retrieval.indexer", "vector_index_check_main"),
+            "group-check": ("src.retrieval.groups", "group_check_main"),
             "no_retrieval": ("src.pipelines.no_retrieval", "no_retrieval_main"),
             "standard": ("src.pipelines.standard", "standard_main"),
             "proposed": ("src.pipelines.proposed", "proposed_main"),

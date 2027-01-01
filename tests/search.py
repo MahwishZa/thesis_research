@@ -10,6 +10,7 @@ import struct
 import tempfile
 import unittest
 from collections import Counter
+from pathlib import Path
 from unittest import mock
 
 from src import runs as runner
@@ -49,6 +50,7 @@ from src.evaluation import evaluate
 from src.pipelines import proposed
 from src.pipelines import standard
 from src.retrieval import corpus
+from src.retrieval import groups
 from src.retrieval import indexer
 from src.retrieval import retriever
 from src.retrieval import subqueries
@@ -1078,3 +1080,170 @@ class RerankCheckpointTests(Library):
         self.assertEqual(read_jsonl(os.path.join(self.out, "validation.jsonl")), whole)
         self.assertFalse(os.path.exists(self.partial()))
 
+
+
+NEEDS_UMAP = unittest.skipUnless(importlib.util.find_spec("numpy") and importlib.util.find_spec("umap") and importlib.util.find_spec("sklearn"), "umap-learn or scikit-learn is not installed here")
+
+
+def by_closeness(x, seed):
+    """Stands in for the grouping of group-check where umap-learn is not installed: a passage joins the first group whose first member is close to it."""
+    import numpy as np
+    leaders, labels = [], []
+    for row in x - x.mean(axis=0):
+        row = row / np.linalg.norm(row)
+        near = [float(row @ leader) for leader in leaders]
+        if not near or max(near) < 0.3:
+            leaders.append(row)
+            near.append(1.0)
+        labels.append(int(np.argmax(near)))
+    return np.eye(len(leaders))[labels]
+
+
+@NEEDS_NUMPY
+class GroupTests(unittest.TestCase):
+    """group-check on questions whose topics are known: 4 topics of 10 passages each; passage 40 lies exactly between topics 0 and 1."""
+
+    def setUp(self):
+        import numpy as np
+        self.np, rng = np, np.random.default_rng(4)
+        self.centres = np.linalg.qr(rng.normal(size=(64, 64)))[0][:4]
+        self.labels = np.r_[np.repeat(np.arange(4), 10), 0]
+        self.x = self.centres[self.labels] + 0.05 * rng.normal(size=(41, 64))
+        self.x[40] = self.centres[0] + self.centres[1]
+        self.x = (self.x / np.linalg.norm(self.x, axis=1, keepdims=True)).astype(np.float32)
+
+    def library(self, d, questions=3):
+        """Corpus, both indexes, questions, the saved proposed search and the answers of the Paper 1 system, as the real commands leave them. Passages of topic 0 name the right
+        option (Aspirin), those of topic 1 a wrong one (Insulin); only the last five of topic 0 are beyond the 32 passages that are given to the model."""
+        np, chunks = self.np, {"textbooks": [], "cpg": [], "pubmed": [], "pmc": []}
+        sources = {"textbooks": "textbook", "cpg": "cpg", "pubmed": "pubmed", "pmc": "pmc"}
+        names = [[] for _ in range(questions)]
+        for q in range(questions):
+            for i, topic in enumerate(self.labels):
+                source = list(chunks)[i % 4]
+                word = {0: "Aspirin", 1: "Insulin"}.get(int(topic), "Nothing") if i != 40 else "Both"
+                name = f"{sources[source]}-d{q}{i}-00000"
+                names[q].append(name)
+                chunks[source].append({"id": name, "source": source, "doc_id": f"d{q}{i}", "text": f"{word} is written in passage {i} of question {q}.", "row": i})
+        order = [c for source in chunks for c in chunks[source]]
+        rows = [c.pop("row") for c in order]
+        write_corpus(d, chunks)
+        index, start = {}, 0
+        for source in chunks:
+            index[source] = [start, start + len(chunks[source])]
+            start += len(chunks[source])
+        report = {}
+        for encoder in ("medcpt", "bge"):
+            folder = os.path.join(d, "processed", "index", encoder)
+            os.makedirs(folder)
+            np.save(os.path.join(folder, "embeddings.npy"), (2 * self.x[rows]).astype("<f2"))
+            write_text(os.path.join(folder, "ids.txt"), "".join(c["id"] + "\n" for c in order))
+            report[encoder] = {"row_ranges": index, "files": {n: {"sha256": file_sha256(os.path.join(folder, n))} for n in ("embeddings.npy", "ids.txt")}}
+        write_json(os.path.join(d, "processed", "index", "report.json"), report)
+        options = {"A": "Aspirin", "B": "Insulin", "C": "Heparin", "D": "Warfarin"}
+        path = write_questions(d, "medqa", [{"id": f"q{q}", "dataset": "medqa", "question": f"Question {q}?", "options": options, "answer": "A"} for q in range(questions)], "validation")
+        results = os.path.join(d, "results")
+        replies = os.path.join(results, "validation", "llama", "no-retrieval", "predictions.jsonl")
+        write_replies(replies, [{"id": f"q{q}", "raw_output": "reason", "pred": "B"} for q in range(questions)])
+        write_jsonl(os.path.join(results, "validation", "llama", "proposed", "32-passages", "predictions.jsonl"), [{"id": f"q{q}", "pred": "B" if q else "A"} for q in range(questions)])
+        best_first = [*range(10, 41), *range(10)]                                     # topic 0 comes last: only its first passage is among the 32
+        folder = search_dir(d, "hybrid.baseline")
+        write_jsonl(os.path.join(folder, "validation.jsonl"), [{"id": f"q{q}", "hits": [{"id": names[q][i], "score": 50.0 - n, "rank": n // 4} for n, i in enumerate(best_first)]} for q in range(questions)])
+        write_json(os.path.join(folder, "validation.json"), {"dataset": "medqa", "method": "hybrid.baseline", "split": "validation", "k": 32, "questions": questions, "limit": None,
+                   "question_file_sha256": file_sha256(path), "index_files": {f"{e}/{n}": f["sha256"] for e in report for n, f in report[e]["files"].items()}, "pool": {"kept": "all"},
+                   "rerank": {"against": "rationale"}, "rationales": {"file": replies, "sha256": file_sha256(replies)}, "hits_sha256": file_sha256(os.path.join(folder, "validation.jsonl"))})
+        return ["--model", "llama", "--data", d, "--results", results]
+
+    def run_check(self, arguments, grouping=by_closeness):
+        shown = io.StringIO()
+        with mock.patch.object(groups, "topic_groups", grouping), contextlib.redirect_stdout(shown):
+            self.assertEqual(groups.group_check_main(arguments), 0)
+        return shown.getvalue()
+
+    def test_the_command_reports_the_known_groups_and_what_the_passages_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            shown = self.run_check(self.library(d))
+            report = utils.read_json(os.path.join(d, "processed", "groups", "report.json"))["llama"]
+            text = Path(d, "processed", "groups", "examples_llama.txt").read_text(encoding="utf-8")
+            self.assertEqual(sorted(os.listdir(os.path.join(d, "processed", "groups"))), ["examples_llama.txt", "report.json"])      # no partial file or lock is left
+        self.assertEqual((report["questions"], report["groups"]["median"], report["groups"]["two_starts"]), (3, 4, 1.0))
+        self.assertGreater(report["cohesion"]["topic"], 0.8)
+        self.assertLess(report["cohesion"]["random"], 0.4)
+        self.assertLess(report["cohesion"]["source"], 0.4)
+        self.assertAlmostEqual(report["in_two_groups"]["our_rule"], 1 / 41)                            # only passage 40
+        self.assertEqual((report["in_two_groups"]["control"], report["in_two_groups"]["raptor_rule"]), (0, 0))
+        self.assertEqual(report["coverage"]["paper_1"], 1)                                              # one passage of topic 0 is enough to cover it
+        self.assertEqual((report["explanations"]["same_option"], report["explanations"]["different_options"]), (1, 0))
+        self.assertEqual(report["room"], {"questions_with_short_options": 3, "right_named": {"chosen": 1, "all": 1}, "a_wrong_one_named": {"chosen": 1 / 3, "all": 1 / 3}, "wrong_answers": 2,
+                                          "right_option_of_wrong_answers": {"named_by_the_chosen": 2, "only_by_other_candidates": 0, "by_none": 0}})
+        self.assertIn("4 (from 4 to 4), 10 passages each; two starts agree 1.000", shown)
+        self.assertIn("A. Aspirin   <- right", text)
+        self.assertRegex(text, r"\[\*\] \S+: Insulin is written in passage 1\d")
+
+    def test_room_counts_an_option_that_only_the_other_candidates_name(self):
+        question = {"id": "q", "options": {"A": "Aspirin", "B": "Insulin"}, "answer": "A"}
+        found = groups.room([question], {"q": ["1", "2"]}, {"q": ["1"]}, {"1": "insulin", "2": "Aspirin and insulin"}, {"q": {"pred": "B"}})
+        self.assertEqual(found["right_named"], {"chosen": 0, "all": 1})
+        self.assertEqual(found["a_wrong_one_named"], {"chosen": 1, "all": 1})
+        self.assertEqual(found["right_option_of_wrong_answers"], {"named_by_the_chosen": 0, "only_by_other_candidates": 1, "by_none": 0})
+
+    def test_a_stopped_check_goes_on_where_it_stopped_and_gives_the_same_report(self):
+        with tempfile.TemporaryDirectory() as whole, tempfile.TemporaryDirectory() as broken:
+            self.run_check(self.library(whole))
+            arguments, calls = self.library(broken), []
+
+            def stops(x, seed):
+                calls.append(1)
+                if len(calls) > 4:                                                                     # three groupings for each question: in the second one
+                    raise KeyboardInterrupt
+                return by_closeness(x, seed)
+
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_check(arguments, stops)
+            partial = os.path.join(broken, "processed", "groups", "llama.partial.jsonl")
+            self.assertEqual(len(read_jsonl(partial)), 2)                                              # the settings and the first question
+            with open(partial, "a", encoding="utf-8") as f:
+                f.write('{"id": "q')                                                                   # a line cut off by a power failure
+            calls.clear()
+            self.run_check(arguments, lambda x, seed: calls.append(1) or by_closeness(x, seed))
+            self.assertEqual(len(calls), 6)                                                            # only the two questions that were missing
+            first, second = (utils.read_json(os.path.join(d, "processed", "groups", "report.json"))["llama"] for d in (whole, broken))
+            for report in (first, second):
+                report.pop("settings")
+            self.assertEqual(first, second)
+
+    def test_a_partial_check_of_another_seed_is_refused_until_restart(self):
+        with tempfile.TemporaryDirectory() as d:
+            arguments = self.library(d)
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_check(arguments, mock.Mock(side_effect=KeyboardInterrupt))
+            with self.assertRaises(SystemExit) as stop:
+                self.run_check([*arguments, "--seed", "5"])
+            self.assertIn("--restart", str(stop.exception))
+            self.run_check([*arguments, "--seed", "5", "--restart"])
+
+    def test_the_halves_of_one_topic_are_not_two_topics(self):
+        cut = self.labels.copy()
+        cut[5:10] = 4                                                                                  # topic 0 is cut in two
+        second = groups.second_groups(self.x, cut)
+        self.assertEqual(self.np.flatnonzero(second >= 0).tolist(), [40])
+        self.assertEqual(int(second[40]), 1)
+        made_up = groups.one_topic_each(self.x, self.labels, self.np.random.default_rng(0))
+        self.assertTrue((groups.second_groups(made_up[:40], self.labels[:40]) == -1).all())
+
+    def test_the_agreement_of_two_groupings(self):
+        np = self.np
+        a = np.repeat([0, 1, 2], 20)
+        self.assertEqual(groups.agreement(a, np.repeat([2, 0, 1], 20)), 1)                              # the numbers of the groups do not matter
+        self.assertAlmostEqual(groups.agreement(np.array([0, 0, 1, 1]), np.array([0, 0, 1, 2])), 0.5714, places=4)      # the textbook example of the adjusted Rand index
+        rng = np.random.default_rng(0)
+        self.assertLess(abs(groups.agreement(rng.integers(0, 5, 3000), rng.integers(0, 5, 3000))), 0.01)
+
+    @NEEDS_UMAP
+    def test_the_real_grouping_finds_the_known_topics(self):
+        np, rng = self.np, self.np.random.default_rng(0)
+        truth = np.repeat(np.arange(8), 16)
+        x = groups.unit(groups.unit(rng.normal(size=(8, 256)))[truth] + 0.8 * groups.unit(rng.normal(size=(128, 256)))).astype(np.float32)
+        found = groups.main_groups(groups.topic_groups(x, 0))
+        self.assertGreater(groups.agreement(found, truth), 0.9)
+        self.assertEqual(found.tolist(), groups.main_groups(groups.topic_groups(x, 0)).tolist())          # the same seed, the same groups

@@ -4,6 +4,13 @@ Thesis repository of Mahwish Zafar, the sole researcher and sole contributor; he
 for medical multiple-choice QA, three levels: no retrieval, the standard RAG and her
 proposed RAG (ideas from her supervisor's paper, Aziz et al. 2026). Evaluation set: MedQA only (the supervisor's cardiovascular subset was removed with all its results on 2026-12-19, her instruction).
 
+## Paper 1 and Paper 2
+- This repository is the working copy of **Paper 2**. It starts from the final version of Paper 1, commit `1f176d7`: its six commits stay as they are, and Paper 2 is a seventh commit on top of them (her choice, 2026-12-30). This comes before the folding rule below. README, data sheet, results and protocol are still those of Paper 1; never change its saved runs.
+- On her laptop (`C:\Users\mahwi\Documents\MS SE\4th semester`): `research_thesis` is Paper 2, connected to this repository, with its own library, indexes, searches, raw data and `.venv`. `reasoning-guided-medical-rag` is Paper 1, without Git at her instruction; its history is in `git_history_backup`, and it gets its own GitHub repository after Paper 2. Never write into it.
+- The aim of Paper 2 (her words, 2027-01-01): take the clustering idea of RAPTOR (her supervisor's reference, presented by two students who reproduced it) into the Paper 1 system and extend it. The candidate design: group the 128 passages that the search finds for a question, summarise each group, re-rank summaries and passages together, same text length as Paper 1.
+- Her supervisor has not yet agreed on the design. No paid step before that. The MedQA test split has been seen; new choices and comparisons use MedQA's training questions.
+- Keep the steps few and simple (her correction, 2026-12-30).
+
 ## Where things are
 - Results (three tables: test accuracy, test comparisons, effect of each part on validation): `results/results.md`; every other result is in the saved reports of `results/test/` and `results/validation/`. Data: `data/datasheet.md`. Decisions with their dates: `.claude/decisions.md`. Setup, running, recovery, maintenance, names of the systems, the sandbox and known limits: `.claude/guide.md`.
 - Do not copy numbers into this file or the guide; one page holds them.

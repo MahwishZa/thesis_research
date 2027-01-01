@@ -15,6 +15,8 @@ __pycache__/
 /data/processed/corpus/*.jsonl
 /data/processed/index/*/
 /data/processed/retrieval/
+# text of the sources, written by group-check for reading
+/data/processed/groups/examples_*.txt
 *.zip
 *.log
 # checkpoints of interrupted jobs (a finished job deletes its checkpoint)

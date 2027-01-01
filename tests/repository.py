@@ -38,7 +38,7 @@ class WorkspaceTests(unittest.TestCase):
         """The layout the researcher chose on 2026-12-19: main, runs and utils at the top, and one folder each for the data, the models, the pipelines, the retrieval and the evaluation."""
         expected = {"src/__init__.py", "src/main.py", "src/names.py", "src/runs.py", "src/utils.py", "src/data/preprocessing.py", "src/models/model.py", "src/models/embeddings.py",
                     "src/pipelines/no_retrieval.py", "src/pipelines/standard.py", "src/pipelines/proposed.py",
-                    "src/retrieval/corpus.py", "src/retrieval/indexer.py", "src/retrieval/retriever.py", "src/retrieval/subqueries.py", "src/evaluation/evaluate.py", "src/evaluation/metrics.py", "src/evaluation/statistics.py"}
+                    "src/retrieval/corpus.py", "src/retrieval/groups.py", "src/retrieval/indexer.py", "src/retrieval/retriever.py", "src/retrieval/subqueries.py", "src/evaluation/evaluate.py", "src/evaluation/metrics.py", "src/evaluation/statistics.py"}
         self.assertEqual({p for p in tracked() if p.startswith("src/")}, expected)
 
     def test_the_default_k_of_every_rag_command_is_a_k_of_the_written_plan(self):
@@ -65,7 +65,7 @@ class WorkspaceTests(unittest.TestCase):
         data = sorted(p[len("data/"):] for p in tracked() if p.startswith("data/"))
         required = ["datasheet.md", *(f"processed/evaluation/medqa/{f}" for f in ("report.json", "test.jsonl", "train.jsonl", "validation.jsonl"))]
         optional = ["processed/corpus/report.json", "processed/corpus/leakage.json", "processed/corpus/audit.json",
-                    "processed/index/report.json"]
+                    "processed/index/report.json", "processed/groups/report.json"]
         self.assertTrue(set(required) <= set(data), data)
         self.assertEqual([p for p in data if p not in required + optional], [])
 
@@ -304,7 +304,7 @@ class WorkspaceTests(unittest.TestCase):
     def test_raw_downloads_corpus_chunks_and_keys_stay_out_of_git(self):
         for path in ("data/raw/evaluation/medqa/questions/test.jsonl", "data/raw/textbooks/corpus/train.jsonl", "data/processed/corpus/textbooks.jsonl",
                      "data/raw/cpg/CPG_128.tar.gz", "data/raw/pubmed/pubmed26n1334.xml.gz", "data/processed/corpus/pubmed.jsonl", ".env",
-                     "data/raw/pmc/articles.jsonl", "data/processed/corpus/pmc.jsonl",
+                     "data/processed/groups/examples_llama.txt", "data/raw/pmc/articles.jsonl", "data/processed/corpus/pmc.jsonl",
                      ".env.txt", "data/processed/index/medcpt/embeddings.npy", "data/processed/index/medcpt/ids.txt",
                      "data/processed/index/medcpt/manifest.json",
                      "data/processed/retrieval/medcpt/validation.jsonl", "data/processed/retrieval/medcpt.baseline/validation.partial.jsonl"):
