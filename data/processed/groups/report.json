@@ -1,0 +1,126 @@
+{
+  "llama": {
+    "settings": {
+      "model": "llama-3.1-8b-instruct",
+      "seed": 0,
+      "chosen": 32,
+      "nearly": 0.75,
+      "search": "0b777fa78a85043b347d00980f86b579d58732b4269b851492aa35e8e6c5b812",
+      "index": {
+        "medcpt": "b725a535f8ff11e846c9624837e64ae188a72e5f5d875a465d0ced3062656a75",
+        "bge": "95073692ab865c059a78c4e01755b781c4fd2faafb1450eda192a13f21874704"
+      },
+      "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+      "method": "RAPTOR's first pass: UMAP 10 dimensions, Gaussian mixture, lowest BIC",
+      "questions": 300
+    },
+    "questions": 300,
+    "groups": {
+      "median": 14.0,
+      "smallest": 3,
+      "most": 22,
+      "median_size": 8,
+      "two_starts": 0.6341785490603926,
+      "from_several_documents": 0.8913560666137986,
+      "from_several_sources": 0.7150409727729315
+    },
+    "cohesion": {
+      "topic": 0.7516789403374906,
+      "source": 0.7295118294992754,
+      "random": 0.718694014275834
+    },
+    "in_two_groups": {
+      "our_rule": 0.20080729166666667,
+      "control": 0.005651041666666667,
+      "raptor_rule": 0.000234375
+    },
+    "coverage": {
+      "paper_1": 0.7620935765265662,
+      "by_chance": 0.9003436426116839
+    },
+    "explanations": {
+      "questions": 193,
+      "same_option": 0.16431566908120473,
+      "different_options": 0.09591125198098256
+    },
+    "room": {
+      "questions_with_short_options": 788,
+      "right_named": {
+        "chosen": 0.6104060913705583,
+        "all": 0.6890862944162437
+      },
+      "a_wrong_one_named": {
+        "chosen": 0.36336717428088,
+        "all": 0.5101522842639599
+      },
+      "wrong_answers": 205,
+      "right_option_of_wrong_answers": {
+        "named_by_the_chosen": 83,
+        "only_by_other_candidates": 31,
+        "by_none": 91
+      }
+    }
+  },
+  "mistral": {
+    "settings": {
+      "model": "mistral-small-3.2-24b-instruct",
+      "seed": 0,
+      "chosen": 16,
+      "nearly": 0.75,
+      "search": "662bbaebc533109c50b2f41ec4b1309c9d0bd82867de7e5aba9744992476c687",
+      "index": {
+        "medcpt": "b725a535f8ff11e846c9624837e64ae188a72e5f5d875a465d0ced3062656a75",
+        "bge": "95073692ab865c059a78c4e01755b781c4fd2faafb1450eda192a13f21874704"
+      },
+      "questions_sha256": "835134cad6c14660358ade209769fa334ac9b2db54eb9e16873e8f7c2a2a0e59",
+      "method": "RAPTOR's first pass: UMAP 10 dimensions, Gaussian mixture, lowest BIC",
+      "questions": 300
+    },
+    "questions": 300,
+    "groups": {
+      "median": 13.0,
+      "smallest": 3,
+      "most": 22,
+      "median_size": 9,
+      "two_starts": 0.6427550630485712,
+      "from_several_documents": 0.9094672922991995,
+      "from_several_sources": 0.75848744134695
+    },
+    "cohesion": {
+      "topic": 0.7552892229335609,
+      "source": 0.7330426292009251,
+      "random": 0.7231165905994711
+    },
+    "in_two_groups": {
+      "our_rule": 0.19645833333333335,
+      "control": 0.005598958333333333,
+      "raptor_rule": 0.00028645833333333333
+    },
+    "coverage": {
+      "paper_1": 0.5779740546508418,
+      "by_chance": 0.7057686999723985
+    },
+    "explanations": {
+      "questions": 193,
+      "same_option": 0.17227224576271186,
+      "different_options": 0.09537088678192973
+    },
+    "room": {
+      "questions_with_short_options": 788,
+      "right_named": {
+        "chosen": 0.5482233502538071,
+        "all": 0.7195431472081218
+      },
+      "a_wrong_one_named": {
+        "chosen": 0.2741116751269037,
+        "all": 0.5071912013536386
+      },
+      "wrong_answers": 87,
+      "right_option_of_wrong_answers": {
+        "named_by_the_chosen": 23,
+        "only_by_other_candidates": 27,
+        "by_none": 37
+      }
+    }
+  }
+}
